@@ -10286,6 +10286,37 @@ def spawn_pty(argv: list[str], cols: int, rows: int) -> tuple[int, int]:
     return pid, master
 
 
+async def write_all(fd: int, data: bytes) -> None:
+    """Write every byte of `data` to the non-blocking PTY master `fd`, in order.
+
+    One os.write takes only what the PTY buffer has room for (under 10 KB on
+    Linux, less on macOS), so a long paste sent as one frame would lose its
+    tail. Waits for writability between partial writes, which also holds
+    the caller's next frame back until this one is in. Raises OSError (EIO,
+    EBADF) when the PTY is gone. Cancellation removes the writer callback, so
+    a cancelled write leaves nothing armed on an fd a later connection adopts.
+    """
+    loop = asyncio.get_running_loop()
+    view = memoryview(data)
+    while view:
+        try:
+            view = view[os.write(fd, view):]
+            continue
+        except BlockingIOError:
+            pass
+        ready = loop.create_future()
+
+        def on_writable() -> None:
+            if not ready.done():
+                ready.set_result(None)
+
+        loop.add_writer(fd, on_writable)
+        try:
+            await ready
+        finally:
+            loop.remove_writer(fd)
+
+
 async def reap(pid: int, fd: int) -> None:
     """Tear down the child so its tmux client detaches, then close the PTY."""
     try:
@@ -11336,6 +11367,15 @@ async def ws_attach(ws: WebSocket, session_name: str) -> None:
                 me.drained(data)
                 await ws.send_bytes(data)
 
+    async def write_input(data: bytes) -> bool:
+        # False once the PTY is gone, which ends pump_in like a disconnect.
+        try:
+            await write_all(fd, data)
+            return True
+        except OSError as e:
+            log(f"conn {cid} pty write failed: {e}")
+            return False
+
     async def pump_in() -> None:
         nonlocal first_visibility, resize_seq
         while True:
@@ -11344,7 +11384,8 @@ async def ws_attach(ws: WebSocket, session_name: str) -> None:
                 break
             me.last_seen = time.monotonic()
             if (data := msg.get("bytes")) is not None:
-                os.write(fd, data)
+                if not await write_input(data):
+                    break
                 watch_saw_input(session_name)
                 continue
             text = msg.get("text")
@@ -11410,7 +11451,8 @@ async def ws_attach(ws: WebSocket, session_name: str) -> None:
                     log(f"conn {cid} ignoring control frame "
                         f"type={ctl.get('type')!r}")
                     continue
-            os.write(fd, text.encode("utf-8"))
+            if not await write_input(text.encode("utf-8")):
+                break
             watch_saw_input(session_name)
 
     tasks = [asyncio.create_task(pump_out()), asyncio.create_task(pump_in()),
@@ -11457,6 +11499,11 @@ async def ws_attach(ws: WebSocket, session_name: str) -> None:
         if not lingering:
             try:
                 loop.remove_reader(fd)
+            except (OSError, ValueError):
+                pass
+            # A write_all cancelled above has not run its own cleanup yet.
+            try:
+                loop.remove_writer(fd)
             except (OSError, ValueError):
                 pass
             await reap(pid, fd)
