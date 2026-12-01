@@ -303,8 +303,10 @@ function applyEntryChrome(entry, dark) {
 
 // The wide layout's session list, hidden on this device (cfg.railHidden,
 // 31-wide-layout.js). On the document before the first frame for the palette's
-// reason: a reload must not show the rail and then take it away. Inert on the
-// phone, where only the wide media query reads the class.
+// reason, though a page that has just loaded has nothing open, and the class
+// only acts beside an open screen (main-open), so the first frame shows the
+// rail either way. Inert on the phone, where only the wide media query reads
+// the class.
 try {
   if (localStorage.getItem("pockettui_rail_hidden") === "1") {
     document.documentElement.classList.add("rail-hidden");

@@ -6657,7 +6657,7 @@ html.term-open #dbg-panel { opacity: 0.85; }
     #rail-resize:hover #rail-tab.waiting, #rail-tab.waiting:focus-visible {
       color: var(--umber); border-color: var(--umber);
     }
-    #rail-resize:hover::after, #rail-resize:has(#rail-tab:focus-visible)::after {
+    :root.main-open #rail-resize:hover::after, #rail-resize:has(#rail-tab:focus-visible)::after {
       opacity: 0;
       transition-duration: 0.12s;
     }
@@ -6672,15 +6672,19 @@ html.term-open #dbg-panel { opacity: 0.85; }
      main area starting past it. Important because the remembered width is
      written inline on the root, and it is that value, untouched, that comes
      back when the class goes. With no room left of the seam, the tab sits flush
-     with the window's edge and its hit box reaches right instead. */
-  :root.rail-hidden { --sidebar-w: 0px !important; }
-  :root.rail-hidden #screen-list { display: none; }
-  :root.rail-hidden #rail-tab { left: -1px; margin-left: 0; }
-  :root.rail-hidden #rail-tab::before { left: -1px; right: -7px; }
-  :root.rail-hidden #rail-tab svg { transform: scaleX(-1); }
+     with the window's edge and its hit box reaches right instead. Only while
+     something is open (main-open, 31-wide-layout.js): with nothing open the
+     rail stays beside the hint at its own width, and the tab, which would hide
+     the one thing on screen, is not offered; the seam still resizes. */
+  :root.rail-hidden.main-open { --sidebar-w: 0px !important; }
+  :root.rail-hidden.main-open #screen-list { display: none; }
+  :root.rail-hidden.main-open #rail-tab { left: -1px; margin-left: 0; }
+  :root.rail-hidden.main-open #rail-tab::before { left: -1px; right: -7px; }
+  :root.rail-hidden.main-open #rail-tab svg { transform: scaleX(-1); }
   @media (hover: none), (pointer: coarse) {
-    :root.rail-hidden #rail-tab::before { right: -15px; }
+    :root.rail-hidden.main-open #rail-tab::before { right: -15px; }
   }
+  :root:not(.main-open) #rail-tab { display: none; }
   /* A waiting session while the rail is away: at rest the grip becomes a small
      accent dot on the parked seam; the tab still comes up on hover. */
   #rail-resize.waiting::after {
@@ -6692,7 +6696,7 @@ html.term-open #dbg-panel { opacity: 0.85; }
 
   /* With no main screen up the pane would be bare paper; this quiet hint
      (see the #wide-empty markup) fills it, and goes away the moment any
-     main screen — all earlier siblings — is active. */
+     main screen is active (main-open, 31-wide-layout.js). */
   #wide-empty {
     display: flex;
     position: fixed;
@@ -6711,12 +6715,7 @@ html.term-open #dbg-panel { opacity: 0.85; }
     font-size: 15px;
     color: var(--tertiary);
   }
-  #screen-term.active ~ #wide-empty,
-  :is(#screen-files, #screen-files-2).active ~ #wide-empty,
-  :is(#screen-browser, #screen-browser-2).active ~ #wide-empty,
-  #screen-editor.active ~ #wide-empty,
-  #screen-reader.active ~ #wide-empty,
-  #screen-humancode.active ~ #wide-empty { display: none; }
+  :root.main-open #wide-empty { display: none; }
 
   /* Bottom sheets are phone furniture; at this width every sheet presents
      the way the confirm already does — floating dead center, all corners

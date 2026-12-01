@@ -75,7 +75,7 @@ function applyRailFont(px) {
     // Parked at the left edge with the rail hidden, a drag to the right brings
     // the rail back once it has travelled a few pixels, its edge then under
     // the pointer (clamped to the minimum width).
-    revealFrom = cfg.railHidden ? e.clientX : -1;
+    revealFrom = railAway() ? e.clientX : -1;
     if (revealFrom >= 0) dragOff = 0;
     handle.classList.add("dragging");
     handle.setPointerCapture(e.pointerId);
@@ -110,10 +110,12 @@ function applyRailFont(px) {
 // query it zeroes the rail's width variable every pane border is drawn from, so
 // the panes move exactly as a drag to zero would and the seam parks at the
 // window's left edge, while railW and its stored value stay as they were and
-// come back with the rail. The pre-paint script puts the class on at boot
-// (boot-theme.js); this keeps it, cfg and the terminal's grid in step
-// afterwards. On a phone the class does nothing, so a window narrowed and
-// widened again comes back the way it was left.
+// come back with the rail. It acts only while something is open in the main
+// pane (main-open below): with nothing open the rail is all there is to use,
+// so it stays, and the setting comes back into force with the next session.
+// The pre-paint script puts the class on at boot (boot-theme.js); this keeps
+// it, cfg and the terminal's grid in step afterwards. On a phone the class does
+// nothing, so a window narrowed and widened again comes back the way it was left.
 function setRailHidden(on) {
   cfg.railHidden = on;
   document.documentElement.classList.toggle("rail-hidden", on);
@@ -128,7 +130,7 @@ function setRailHidden(on) {
 // keep rendering while hidden: the badge is already the verdict, and the rows
 // already know which one is selected.
 function syncRailTab() {
-  const tab = $("rail-tab"), hidden = cfg.railHidden;
+  const tab = $("rail-tab"), hidden = railAway();
   const waiting = hidden && !!$("list").querySelector(".item[data-name]:not(.selected) .state.waiting");
   tab.classList.toggle("waiting", waiting);
   $("rail-resize").classList.toggle("waiting", waiting);
@@ -149,6 +151,31 @@ function syncRailTab() {
     { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
   syncRailTab();
 })();
+
+// "Something is open in the main pane", defined once: the root carries
+// main-open exactly while one of these screens is up. The stylesheet shows the
+// #wide-empty hint without it and applies rail-hidden only with it, so the hint
+// can never stand beside a hidden list. Screens come and go from many modules
+// (and the second files and browser panes are clones made later), hence an
+// observer on the document rather than a call at each site; its callback runs
+// before the frame is painted, and before the timers that fit the terminal.
+const MAIN_OPEN = ["#screen-term", "#screen-files", "#screen-files-2", "#screen-browser",
+  "#screen-browser-2", "#screen-editor", "#screen-reader", "#screen-humancode"]
+  .map(id => id + ".active").join(", ");
+function syncMainOpen() {
+  const open = !!document.querySelector(MAIN_OPEN);
+  if (open === document.documentElement.classList.contains("main-open")) return;
+  document.documentElement.classList.toggle("main-open", open);
+  // No refit: the terminal is never up without the class, so its pane cannot
+  // have changed width under a live grid here.
+  syncRailTab();
+}
+function railAway() {
+  return cfg.railHidden && document.documentElement.classList.contains("main-open");
+}
+new MutationObserver(syncMainOpen).observe(document.body,
+  { subtree: true, attributes: true, attributeFilter: ["class"] });
+syncMainOpen();
 
 // Crossing the breakpoint reshapes the terminal's pane — the rail claims or
 // returns its width — so the grid refits here as well as via the window's own

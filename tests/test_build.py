@@ -5505,8 +5505,8 @@ def test_hiding_the_rail_is_painted_before_the_first_frame(doc):
     css = (SRC / "styles.css").read_text(encoding="utf-8")
     wide = css.index("@media (min-width: 768px) and (min-height: 500px) {\n  /* --rail-title")
     assert css.index("#rail-resize { display: none; }") < wide
-    assert wide < css.index(":root.rail-hidden { --sidebar-w: 0px !important; }")
-    assert wide < css.index(":root.rail-hidden #screen-list { display: none; }")
+    assert wide < css.index(":root.rail-hidden.main-open { --sidebar-w: 0px !important; }")
+    assert wide < css.index(":root.rail-hidden.main-open #screen-list { display: none; }")
     assert "--rail-gutter: 0px" not in css
     # Nothing else puts the list away: the full-window viewer is seated past the
     # rail at the editor's level, the seam and its tab stay above both, and the
@@ -5518,6 +5518,30 @@ def test_hiding_the_rail_is_painted_before_the_first_frame(doc):
     assert "    z-index: 66;\n" in seam[:seam.index("}")]
     assert 'if ($("viewer").classList.contains("show")) return "viewer";' in _js_chunk(doc, "function fileViewKind(")
 
+
+
+def test_a_hidden_rail_comes_back_whenever_nothing_is_open(doc):
+    """One definition of "nothing open" serves the hint and the rail: every
+    rail-hidden rule needs main-open, the hint goes only with main-open, and
+    the tab is not offered without it. The script keeps the class from the
+    same screens the hint used to list, and the tab, its labels and the
+    drag-to-reveal read the effective state rather than the stored one."""
+    css = (SRC / "styles.css").read_text(encoding="utf-8")
+    wide = css[css.index("@media (min-width: 768px) and (min-height: 500px) {\n  /* --rail-title"):]
+    assert re.findall(r":root\.rail-hidden(?!\.main-open)", css) == []
+    assert "  :root.main-open #wide-empty { display: none; }" in wide
+    assert "~ #wide-empty" not in css
+    assert "  :root:not(.main-open) #rail-tab { display: none; }" in wide
+    sync = _js_chunk(doc, "function syncMainOpen() {")
+    assert 'document.documentElement.classList.toggle("main-open", open);' in sync
+    assert "syncRailTab();" in sync
+    for sid in ("screen-term", "screen-files", "screen-files-2", "screen-browser", "screen-browser-2",
+                "screen-editor", "screen-reader", "screen-humancode"):
+        assert f'"#{sid}"' in doc[doc.index("const MAIN_OPEN = ["):doc.index("function syncMainOpen() {")]
+    assert '  return cfg.railHidden && document.documentElement.classList.contains("main-open");' in doc
+    assert "hidden = railAway();" in _js_chunk(doc, "function syncRailTab() {")
+    assert "revealFrom = railAway() ? e.clientX : -1;" in doc
+    assert "cfg.railHidden ?" not in doc
 
 def test_the_rail_tab_on_the_seam_toggles_one_state_and_refit(doc):
     """The tab is a button inside the seam; a press on it never starts a
