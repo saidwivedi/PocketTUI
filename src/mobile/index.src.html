@@ -1720,9 +1720,21 @@
   </div>
   <div id="new-pick" hidden>
     <h2>Choose a folder</h2>
-    <div class="new-pick-crumbs" id="new-pick-crumbs"></div>
-    <input id="new-pick-filter" type="text" autocapitalize="off" autocorrect="off"
-           spellcheck="false" placeholder="Filter folders" aria-label="Filter folders">
+    <!-- The edit key swaps the breadcrumb for the path field, and the Filter
+         box for the line under the field, each in the same place. -->
+    <div class="new-pick-bar">
+      <div class="new-pick-crumbs" id="new-pick-crumbs"></div>
+      <input id="new-pick-path" type="text" autocapitalize="off" autocorrect="off"
+             spellcheck="false" enterkeyhint="go" aria-label="Folder path"
+             aria-describedby="new-pick-hint">
+      <button type="button" class="new-pick-edit" id="btn-new-pick-edit"
+              aria-label="Edit path" title="Edit path"><svg><use href="#i-m-pencil"/></svg></button>
+    </div>
+    <div class="new-pick-slot">
+      <input id="new-pick-filter" type="text" autocapitalize="off" autocorrect="off"
+             spellcheck="false" placeholder="Filter folders" aria-label="Filter folders">
+      <div class="new-pick-hint" id="new-pick-hint" aria-live="polite"></div>
+    </div>
     <div class="new-pick-list" id="new-pick-list"></div>
     <div class="actions">
       <button type="button" id="btn-new-pick-back">Back</button>

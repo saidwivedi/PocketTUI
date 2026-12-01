@@ -88,7 +88,7 @@
   "id": "sessions.new-in-folder",
   "group": "Stay attached to your work",
   "title": "Start a session in a folder, with an agent running",
-  "outcome": "When creating a session, pick its folder from a browsable list with your recent folders on top, and choose whether it opens as a shell or with Claude Code or Codex already started there.",
+  "outcome": "When creating a session, pick its folder from a browsable list with your recent folders on top or type its path, and choose whether it opens as a shell or with Claude Code or Codex already started there.",
   "where": "Session list > + New session > Folder and Start with",
   "surface": "both",
   "gates": [],

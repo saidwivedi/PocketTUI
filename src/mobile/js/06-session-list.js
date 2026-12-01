@@ -997,9 +997,9 @@ function openNewSession() {
 }
 
 // ---- the sheet's Folder and Start with rows ---------------------------------
-// The folder is picked, never typed: a second view of the same sheet lists the
+// The folder is picked from a second view of the same sheet, which lists the
 // server's folders (/api/fs/list, folders only) under a breadcrumb, with the
-// recent ones on top. Start with is a shell or one of the agents the server
+// recent ones on top, or typed into that view's path field. Start with is a shell or one of the agents the server
 // says it can run there. Both need a server with session_start; against any
 // other the sheet is the name field alone, as it always was.
 let newDir = "";            // the picked folder; "" is home
@@ -1012,6 +1012,9 @@ let newPickDirs = null;     // its folders once listed
 let newPickState = "loading";
 let newPickSeq = 0;
 let newPickCtrl = null;
+let newPathBefore = "";     // the folder shown when the path field opened
+let newPathFresh = false;   // nothing typed in it yet: the list is still that folder's
+let newPathTimer = null;
 
 function newStartOn() { return !demoApiOn() && hasCapStrict("session_start"); }
 
@@ -1116,6 +1119,9 @@ function showNewPick(on) {
     if (newPickCtrl) newPickCtrl.abort();
     newPickCtrl = null;
   }
+  clearTimeout(newPathTimer);
+  newPathTimer = null;
+  $("new-pick").classList.remove("editing");
   $("new-form").hidden = on;
   $("new-pick").hidden = !on;
   $("sheet-new").classList.toggle("picking", on);
@@ -1145,33 +1151,41 @@ function pickNewDir(path) {
 // The newest load wins, as in the explorer's loadDir: a folder on a slow mount
 // can take a minute to list, and the one tapped after it must not be painted
 // over by it.
-async function loadNewPick(path) {
+// `strict` is a typed path: it is gone to only if it lists, a failure leaves
+// the list as it was, and the caller paints. Returns {ok, error}, or null when
+// a newer load took over.
+async function loadNewPick(path, strict) {
   if (newPickCtrl) newPickCtrl.abort();
   const seq = ++newPickSeq;
   const ctrl = newPickCtrl = new AbortController();
-  newPickPath = path;
-  newPickDirs = null;
-  newPickState = "loading";
-  $("new-pick-filter").value = "";
-  renderNewPick();
+  if (!strict) {
+    newPickPath = path;
+    newPickDirs = null;
+    newPickState = "loading";
+    $("new-pick-filter").value = "";
+    renderNewPick();
+  }
+  let error = "";
   try {
     const r = await fetch(apiURL("api/fs/list?path=" + encodeURIComponent(path)),
                           { cache: "no-store", headers: authHeaders(), signal: ctrl.signal });
     if (r.status === 401) { rejectToken(); throw new Error("unauthorized"); }
     const data = await r.json().catch(() => null);
-    if (seq !== newPickSeq) return;
+    if (seq !== newPickSeq) return null;
     if (!r.ok || !data) throw new Error((data && data.error) || "HTTP " + r.status);
     newPickPath = data.path;
     newPickDirs = (data.entries || []).filter((e) => e.type === "dir");
     newPickState = "ok";
   } catch (e) {
-    if (seq !== newPickSeq) return;
+    if (seq !== newPickSeq) return null;
     dbg("folder picker list failed:", e);
-    newPickState = "error";
+    error = e.message || "failed";
+    if (!strict) newPickState = "error";
   } finally {
     if (seq === newPickSeq) newPickCtrl = null;
   }
-  renderNewPick();
+  if (!strict) renderNewPick();
+  return { ok: !error, error: error };
 }
 
 function renderNewPickCrumbs() {
@@ -1217,6 +1231,7 @@ function newPickRow(label, onClick, icon) {
 }
 
 function newPickMatches() {
+  if (newPathEditing()) return newPathFresh ? newPickDirs || [] : newPathMatches(newPathSplit()[1]);
   const f = $("new-pick-filter").value.trim().toLowerCase();
   const dirs = newPickDirs || [];
   return f ? dirs.filter((d) => d.name.toLowerCase().includes(f)) : dirs;
@@ -1226,9 +1241,12 @@ function renderNewPick() {
   renderNewPickCrumbs();
   const list = $("new-pick-list");
   list.textContent = "";
-  const filtering = !!$("new-pick-filter").value.trim();
+  const editing = newPathEditing();
+  const filtering = editing ? !newPathFresh && !!newPathSplit()[1]
+    : !!$("new-pick-filter").value.trim();
   const o = newOptsNow();
-  const recent = !filtering && o && Array.isArray(o.recent) ? o.recent.filter(Boolean) : [];
+  const recent = !filtering && !editing && o && Array.isArray(o.recent)
+    ? o.recent.filter(Boolean) : [];
   const cap = (text) => el("div", { class: "new-pick-cap" }, text);
   const note = (text) => el("div", { class: "new-pick-note" }, text);
   if (recent.length) {
@@ -1241,21 +1259,220 @@ function renderNewPick() {
     list.appendChild(cap("Folders"));
   }
   if (newPickState === "loading") { list.appendChild(note("Loading\u2026")); }
-  else if (newPickState === "error") { list.appendChild(note("Couldn\u2019t read this folder")); }
-  else {
+  else if (newPickState === "error") {
+    list.appendChild(note(editing ? "No such folder" : "Couldn\u2019t read this folder"));
+  } else {
     const dirs = newPickMatches();
     if (!dirs.length) list.appendChild(note(filtering ? "No folders match" : "No folders here"));
     for (const d of dirs) {
-      list.appendChild(newPickRow(d.name, () => loadNewPick(joinPath(newPickPath, d.name)),
+      list.appendChild(newPickRow(d.name, editing ? () => newPathTake(d.name)
+                                  : () => loadNewPick(joinPath(newPickPath, d.name)),
                                   "i-m-chev-right"));
     }
   }
-  $("btn-new-pick-use").disabled = newPickState === "error";
+  // A typed path is checked when it is used, whatever the list shows.
+  $("btn-new-pick-use").disabled = !editing && newPickState === "error";
+}
+
+// ---- the picker's path field ------------------------------------------------
+// The edit key (or Ctrl+L, "/" or "~" from a keyboard) swaps the breadcrumb for
+// a field holding the shown folder's path, like a desktop file dialog's
+// location field. While it is open it drives the list: the folders of what is
+// typed up to its last "/", narrowed to the name after it. Enter, or Use this
+// folder, goes to the typed path only if the server lists it as a folder.
+function newPathEditing() { return $("new-pick").classList.contains("editing"); }
+
+// The line under the field: what the keys do, or why the typed path was refused.
+function newPathNote(error) {
+  const line = $("new-pick-hint");
+  line.textContent = error || (touchOnly() ? "Type or paste a path"
+    : "Enter goes there \u00b7 Tab completes \u00b7 Esc cancels");
+  line.classList.toggle("err", !!error);
+}
+
+function openNewPathEdit() {
+  if (!newPickOpen() || newPathEditing()) return;
+  newPathBefore = newPickPath;
+  newPathFresh = true;
+  $("new-pick").classList.add("editing");
+  $("new-pick-filter").value = "";
+  newPathNote("");
+  const input = $("new-pick-path");
+  input.value = tildePath(newPickPath);
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+  renderNewPick();
+}
+
+// `restore` is Escape: back to the folder the field opened on.
+function closeNewPathEdit(restore) {
+  if (!newPathEditing()) return;
+  clearTimeout(newPathTimer);
+  newPathTimer = null;
+  $("new-pick").classList.remove("editing");
+  if (restore) {
+    newPickSeq++;
+    if (newPickCtrl) newPickCtrl.abort();
+    newPickCtrl = null;
+  }
+  if (restore && (newPickPath !== newPathBefore || newPickState === "loading")) {
+    loadNewPick(newPathBefore);
+  } else renderNewPick();
+  if (touchOnly()) $("new-pick-path").blur();
+  else $("new-pick-filter").focus();
+}
+
+// A typed path as the folder it names. "~" is home and a path with neither a
+// leading "/" nor "~" is under the folder the field opened on; "." and ".." are
+// walked here, since the listing route takes a path as it is given.
+function newPathResolve(text) {
+  let t = text.trim();
+  if (t === "~" || t.startsWith("~/")) t = (newHome() || "~") + t.slice(1);
+  else if (!t.startsWith("/")) t = newPathBefore + "/" + t;
+  // Home not known yet: the "~" stays for the server to expand.
+  const tilde = t.startsWith("~");
+  const parts = [];
+  for (const seg of t.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg !== "..") parts.push(seg);
+    else if (parts.length > (tilde ? 1 : 0)) parts.pop();
+  }
+  return (tilde ? "" : "/") + parts.join("/");
+}
+
+// The field as [folder to list, name being typed]: "~/pro" is [home, "pro"].
+function newPathSplit() {
+  const v = $("new-pick-path").value.trim();
+  if (v === "~") return [newPathResolve("~"), ""];
+  const i = v.lastIndexOf("/");
+  return [newPathResolve(v.slice(0, i + 1)), v.slice(i + 1)];
+}
+
+// Names that start with what is typed, or failing any, that contain it.
+function newPathMatches(partial) {
+  const dirs = newPickDirs || [];
+  const p = partial.toLowerCase();
+  if (!p) return dirs;
+  const starts = dirs.filter((d) => d.name.toLowerCase().startsWith(p));
+  return starts.length ? starts : dirs.filter((d) => d.name.toLowerCase().includes(p));
+}
+
+// Narrowing within the listed folder is immediate; a new folder to list waits
+// for a pause in the typing.
+function newPathSync(now) {
+  clearTimeout(newPathTimer);
+  newPathTimer = null;
+  const dir = newPathSplit()[0];
+  renderNewPick();
+  if (dir === newPickPath) return null;
+  if (now) return loadNewPick(dir);
+  newPathTimer = setTimeout(() => { newPathTimer = null; loadNewPick(dir); }, 150);
+  return null;
+}
+
+function newPathSet(value) {
+  const input = $("new-pick-path");
+  newPathFresh = false;
+  newPathNote("");
+  input.value = value;
+  input.focus();
+  input.setSelectionRange(value.length, value.length);
+}
+
+// A tapped row goes into the field, ready for the next name.
+function newPathTake(name) {
+  newPathSet(tildePath(joinPath(newPickPath, name)) + "/");
+  newPathSync(true);
+}
+
+// Tab: the one folder the typed name starts, or as much as all of them share.
+async function newPathComplete() {
+  newPathFresh = false;
+  const input = $("new-pick-path");
+  const typed = input.value;
+  const [dir, partial] = newPathSplit();
+  if (dir !== newPickPath || newPickState === "loading") {
+    clearTimeout(newPathTimer);
+    newPathTimer = null;
+    await loadNewPick(dir);
+  }
+  if (input.value !== typed || !newPathEditing() || newPickState !== "ok") return;
+  const p = partial.toLowerCase();
+  const names = (newPickDirs || []).map((d) => d.name)
+    .filter((n) => n.toLowerCase().startsWith(p));
+  if (!names.length) { renderNewPick(); return; }
+  let done = names[0] + "/";
+  if (names.length > 1) {
+    let n = names[0].length;
+    for (const s of names) {
+      while (n && s.slice(0, n).toLowerCase() !== names[0].slice(0, n).toLowerCase()) n--;
+    }
+    done = names[0].slice(0, n);
+  }
+  if (done.length <= partial.length) { renderNewPick(); return; }
+  const v = typed.trim();
+  newPathSet((v === "~" ? "~/" : v.slice(0, v.lastIndexOf("/") + 1)) + done);
+  newPathSync(true);
+}
+
+// Enter, and Use this folder with the field open (`use`).
+async function newPathGo(use) {
+  clearTimeout(newPathTimer);
+  newPathTimer = null;
+  const res = await loadNewPick(newPathResolve($("new-pick-path").value), true);
+  if (!res || !newPathEditing()) return;
+  if (res.ok) {
+    if (use) pickNewDir(newPickPath);
+    else closeNewPathEdit(false);
+    return;
+  }
+  newPathNote(res.error === "not_readable" ? "Couldn\u2019t read this folder" : "No such folder");
+  // The typed path's load replaced any listing still on its way.
+  if (newPickState === "loading") loadNewPick(newPickPath);
 }
 
 $("btn-new-dir").addEventListener("click", openNewPick);
 $("btn-new-pick-back").addEventListener("click", closeNewPick);
-$("btn-new-pick-use").addEventListener("click", () => pickNewDir(newPickPath));
+$("btn-new-pick-use").addEventListener("click", () => {
+  if (newPathEditing()) newPathGo(true);
+  else pickNewDir(newPickPath);
+});
+$("btn-new-pick-edit").addEventListener("click", openNewPathEdit);
+$("new-pick-path").addEventListener("input", () => {
+  newPathFresh = false;
+  newPathNote("");
+  newPathSync(false);
+});
+$("new-pick-path").addEventListener("keydown", (e) => {
+  if (e.isComposing) return;
+  if (e.key === "Enter") { e.preventDefault(); newPathGo(false); }
+  else if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    e.preventDefault();
+    newPathComplete();
+  }
+});
+// A row tapped while typing must not take the focus, or the phone's keyboard
+// drops between two names of the same path.
+$("new-pick-list").addEventListener("mousedown", (e) => {
+  if (newPathEditing() && e.target.closest(".new-pick-row")) e.preventDefault();
+});
+// From a keyboard, as in a file dialog: Ctrl+L anywhere in the picker, "/" and
+// "~" where they would not be typed into something (an empty Filter box counts
+// as nothing, since the picker focuses it on opening).
+document.addEventListener("keydown", (e) => {
+  if (!$("sheet-new").classList.contains("show") || !newPickOpen() || newPathEditing()) return;
+  if (e.isComposing || e.altKey) return;
+  const a = document.activeElement;
+  const typing = !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  const inFilter = !!a && a.id === "new-pick-filter";
+  const chord = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "l"
+    && (!typing || inFilter);
+  const glyph = !e.ctrlKey && !e.metaKey && (e.key === "/" || e.key === "~")
+    && (!typing || (inFilter && !a.value));
+  if (!chord && !glyph) return;
+  e.preventDefault();
+  openNewPathEdit();
+});
 $("new-pick-filter").addEventListener("input", renderNewPick);
 // Enter goes into the first folder the filter leaves, the way a shell's
 // completion takes the only candidate.

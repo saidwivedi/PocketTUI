@@ -60,8 +60,11 @@ document.addEventListener("keydown", (e) => {
   // empty list.
   if (firstRunOpen()) closeFirstRun();
   // The new-session sheet's folder picker is a step inside it: Escape steps
-  // back to the form.
-  else if ($("sheet-new").classList.contains("show") && newPickOpen()) closeNewPick();
+  // back to the form. Its path field is a step inside that: Escape closes the
+  // field first.
+  else if ($("sheet-new").classList.contains("show") && newPickOpen() && newPathEditing()) {
+    closeNewPathEdit(true);
+  } else if ($("sheet-new").classList.contains("show") && newPickOpen()) closeNewPick();
   else showSheet(false);
 }, true);
 

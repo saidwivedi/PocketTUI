@@ -2527,9 +2527,17 @@ html.term-open, body.term-open {
 #new-pick[hidden] { display: none; }
 #new-pick > :not(.new-pick-list) { flex-shrink: 0; }
 #new-pick h2 { margin-bottom: 8px; }
+/* The breadcrumb's row, and the path field's when the edit key swaps it in:
+   one height for both, so nothing under it moves. */
+.new-pick-bar {
+  display: flex; align-items: center; gap: 6px;
+  height: 30px;
+  margin: 0 0 10px;
+}
 .new-pick-crumbs {
+  flex: 1 1 auto; min-width: 0;
   display: flex; align-items: center;
-  margin: 0 0 10px -4px;
+  margin: 0 0 0 -4px;
   overflow-x: auto;
   scrollbar-width: none;
   white-space: nowrap;
@@ -2547,6 +2555,44 @@ html.term-open, body.term-open {
 .new-pick-crumbs .crumb svg { width: 14px; height: 14px; color: var(--tertiary); }
 .new-pick-crumbs .crumb.current { color: var(--ink); cursor: default; }
 .new-pick-crumbs .crumb-sep { margin: 0 1px; color: var(--whisper); }
+.new-pick-edit {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px;
+  padding: 0;
+  color: var(--tertiary);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.new-pick-edit svg { width: 14px; height: 14px; }
+.new-pick-edit:active { color: var(--ink); background: var(--umber-tint); }
+.new-pick-edit:focus-visible { outline: 1px solid var(--umber); outline-offset: -1px; }
+/* The Filter box's well and rim at the breadcrumb's height. */
+.sheet #new-pick-path {
+  display: none;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9px;
+}
+#new-pick.editing #new-pick-path { display: block; }
+#new-pick.editing :is(.new-pick-crumbs, .new-pick-edit) { display: none; }
+/* The Filter box and the line under the path field share one cell, so the
+   list keeps its place when one stands in for the other. */
+.new-pick-slot { display: grid; }
+.new-pick-slot > * { grid-area: 1 / 1; }
+.new-pick-hint {
+  display: none;
+  align-self: start;
+  padding: 0 1px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--tertiary);
+}
+.new-pick-hint.err { color: var(--bad); }
+#new-pick.editing #new-pick-filter { visibility: hidden; }
+#new-pick.editing .new-pick-hint { display: block; }
 .new-pick-list {
   flex: 1 1 auto;
   min-height: 0;
@@ -2595,6 +2641,8 @@ html.term-open, body.term-open {
   .new-pick-row { min-height: 38px; }
   .new-pick-row:hover { background: var(--umber-tint); }
   .new-pick-crumbs .crumb:not(.current):hover { color: var(--ink); background: var(--umber-tint); }
+  .new-pick-edit { width: 24px; height: 24px; }
+  .new-pick-edit:hover { color: var(--ink); background: var(--umber-tint); }
 }
 /* The palette list: one scheme per row, in the same recessed well and hairline
    rim the engine rows above it use, so it reads as one more thing in the sheet. */
