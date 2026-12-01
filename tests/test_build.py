@@ -2849,7 +2849,7 @@ USAGE_HOOKS = (
     ("function showImage(path, pane) {", "viewer"),
     ("async function openPdf(path) {", "viewer"),
     ("function openSearch() {", "search"),
-    ("async function createAndOpenSession(base, exact) {", "newsess"),
+    ("async function createAndOpenSession(base, exact, start) {", "newsess"),
 )
 
 

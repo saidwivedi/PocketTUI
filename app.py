@@ -1588,6 +1588,11 @@ def server_capabilities() -> dict:
         # saved output. Strictly checked by the shell: an older server 404s
         # the routes and its /api/sessions carries no count.
         "restore": True,
+        # POST /api/session's "agent" field and GET /api/session/options —
+        # the new-session sheet's folder picker and its Start with row.
+        # Strictly checked by the shell: an older server ignores the field and
+        # 404s the route, and its sheet stays the name field alone.
+        "session_start": True,
     }
 
 
@@ -3300,6 +3305,12 @@ def api_new_session(request: Request, body: dict = Body(...)) -> Response:
     if error:
         return JSONResponse({"error": error}, status_code=400)
 
+    # An id from SESSION_AGENTS and nothing else: the command typed is this
+    # server's, never a line the client wrote.
+    agent = str(body.get("agent", "") or "")
+    if agent and agent not in SESSION_AGENTS:
+        return JSONResponse({"error": f"Unknown agent: {agent}"}, status_code=400)
+
     start_dir = str(body.get("dir", "")).strip()
     start_dir = os.path.expanduser(start_dir) if start_dir else os.path.expanduser("~")
     if not os.path.isdir(start_dir):
@@ -3326,7 +3337,209 @@ def api_new_session(request: Request, body: dict = Body(...)) -> Response:
     # This may be the command that started the tmux server, and a global hook
     # dies with the server it was set on.
     install_title_hook()
+    if os.path.normpath(start_dir) != os.path.normpath(os.path.expanduser("~")):
+        recent_dirs_add(start_dir)
+    # Typed at the prompt rather than given to new-session as the pane's
+    # command, the way a restore resumes one: the login shell's PATH finds the
+    # agent, and quitting it leaves a shell in the folder.
+    if agent:
+        tmux("send-keys", "-t", f"={name}:", "-l", "--", SESSION_AGENTS[agent][1])
+        tmux("send-keys", "-t", f"={name}:", "Enter")
     return no_store(JSONResponse({"session": name}))
+
+
+# The programs the new-session sheet can start, by the id the client sends:
+# (the label the sheet shows, the command typed at the prompt). Ids and labels
+# are RESTORE_RESUME's, so the agent a session starts with here is one a
+# restore knows how to resume.
+SESSION_AGENTS = {
+    "claude": ("Claude Code", "claude"),
+    "codex": ("Codex", "codex"),
+}
+
+# The service's own PATH rarely holds where these live (nvm, ~/.local/bin), so
+# whatever it cannot find is asked of the user's login shell, which a new pane
+# runs. The answer is cached: an rc file can take seconds to source.
+AGENT_PROBE_TIMEOUT_S = 8.0
+AGENT_PROBE_TTL_S = 600.0
+# How long the options route waits on a probe in flight before answering
+# without it.
+AGENT_PROBE_WAIT_S = 1.5
+AGENT_PROBE_MARK = "__ptui_agent__"
+_AGENT_PROBE: dict = {"at": 0.0, "found": None, "thread": None}
+_AGENT_PROBE_LOCK = threading.Lock()
+
+
+def agent_on_service_path(name: str) -> bool:
+    return shutil.which(name) is not None
+
+
+def agent_login_probe(names: list[str]) -> dict[str, bool] | None:
+    """Which of `names` the login shell finds, or None when it could not say.
+
+    Interactive as well as login, because a tmux pane's shell is both and nvm
+    and friends are set up in the rc file. In a session of its own so a timeout
+    takes down whatever the rc file started along with the shell. Only an
+    answer that reached the closing marker counts: an rc file that execs
+    something else or a shell that cannot parse the line says nothing.
+    """
+    if not names:
+        return {}
+    mark = AGENT_PROBE_MARK
+    script = "; ".join(
+        f"command -v {shlex.quote(n)} >/dev/null 2>&1 && echo {mark}{n}"
+        for n in names) + f"; echo {mark}done"
+    try:
+        p = subprocess.Popen(
+            [restore_default_shell(), "-l", "-i", "-c", script],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, cwd=os.path.expanduser("~"),
+            start_new_session=True, text=True, errors="replace")
+    except OSError:
+        return None
+    try:
+        out, _ = p.communicate(timeout=AGENT_PROBE_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        try:
+            p.communicate(timeout=1)
+        except (subprocess.SubprocessError, OSError):
+            pass
+        return None
+    said = set(out.split())
+    if mark + "done" not in said:
+        return None
+    return {n: mark + n in said for n in names}
+
+
+def _agent_probe_run() -> None:
+    missing = [n for n in SESSION_AGENTS if not agent_on_service_path(n)]
+    found = {n: True for n in SESSION_AGENTS if n not in missing}
+    login = agent_login_probe(missing) if missing else {}
+    for n in missing:
+        # Unknown is not absent: a shell that could not answer leaves the
+        # agent offered, and the worst case is a "command not found" the user
+        # can read in the pane.
+        found[n] = True if login is None else login.get(n, True)
+    with _AGENT_PROBE_LOCK:
+        _AGENT_PROBE.update(at=time.monotonic(), found=found, thread=None)
+
+
+def agent_availability(wait: float = AGENT_PROBE_WAIT_S) -> dict[str, bool]:
+    """Agent id -> whether to offer it, from the cache where it is fresh.
+
+    A stale or missing answer starts one probe in the background and waits for
+    it at most `wait` seconds; past that the last answer stands, or, with none
+    yet, every agent is offered.
+    """
+    with _AGENT_PROBE_LOCK:
+        found, at, worker = _AGENT_PROBE["found"], _AGENT_PROBE["at"], _AGENT_PROBE["thread"]
+        if found is not None and time.monotonic() - at < AGENT_PROBE_TTL_S:
+            return dict(found)
+        if worker is None:
+            worker = threading.Thread(target=_agent_probe_run, daemon=True,
+                                      name="agent-probe")
+            _AGENT_PROBE["thread"] = worker
+            worker.start()
+    worker.join(wait)
+    with _AGENT_PROBE_LOCK:
+        found = _AGENT_PROBE["found"]
+    return dict(found) if found is not None else {n: True for n in SESSION_AGENTS}
+
+
+# Folders sessions were made in through the sheet, newest first, shared by
+# every device paired to this computer.
+RECENT_DIRS_PATH = Path.home() / ".pockettui" / "recent_dirs.json"
+RECENT_DIRS_MAX = 8
+# Kept past what is shown, so folders that have since gone still leave the
+# list full.
+RECENT_DIRS_KEEP = 24
+# The whole budget for asking which recent folders still exist. A folder on a
+# hung mount is not answered in time and stays on the list: unknown is not gone.
+RECENT_DIRS_CHECK_S = 1.0
+RECENT_DIRS_LOCK = threading.Lock()
+
+
+def recent_dirs_load() -> list[dict]:
+    try:
+        data = json.loads(RECENT_DIRS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    rows = data.get("dirs", []) if isinstance(data, dict) else []
+    return [r for r in rows if isinstance(r, dict) and isinstance(r.get("path"), str)
+            and isinstance(r.get("at"), (int, float))]
+
+
+def recent_dirs_add(path: str) -> None:
+    path = os.path.normpath(path)
+    with RECENT_DIRS_LOCK:
+        rows = [r for r in recent_dirs_load() if r["path"] != path]
+        rows.insert(0, {"path": path, "at": int(time.time())})
+        try:
+            RECENT_DIRS_PATH.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(RECENT_DIRS_PATH, json.dumps(
+                {"dirs": rows[:RECENT_DIRS_KEEP]}, indent=1).encode("utf-8"), None)
+        except OSError as e:
+            log(f"recent folders: could not write {RECENT_DIRS_PATH}: {e}")
+
+
+def dirs_not_gone(paths: list[str], budget: float = RECENT_DIRS_CHECK_S) -> list[str]:
+    """`paths` minus those that are surely not directories, within `budget`.
+
+    isdir cannot be interrupted, and one on a hung network mount outlasts any
+    request, so the checks run in a daemon thread this side stops waiting on
+    (resolver._walk_names_bounded's pattern); whatever it has not reached by
+    then is kept.
+    """
+    gone: set[str] = set()
+
+    def check() -> None:
+        for p in paths:
+            if not os.path.isdir(p):
+                gone.add(p)
+
+    worker = threading.Thread(target=check, daemon=True, name="recent-dirs")
+    worker.start()
+    worker.join(budget)
+    surely_gone = set(gone)
+    return [p for p in paths if p not in surely_gone]
+
+
+def recent_dirs(sessions: list[dict] | None = None) -> list[str]:
+    """Recent folders, newest first: the stored list merged with the folders
+    the live sessions are in, without home, capped at RECENT_DIRS_MAX."""
+    home = os.path.normpath(os.path.expanduser("~"))
+    when: dict[str, float] = {}
+    for r in recent_dirs_load():
+        path = os.path.normpath(r["path"])
+        when[path] = max(when.get(path, 0), r["at"])
+    for s in sessions if sessions is not None else list_sessions():
+        cwd = s.get("cwd") or ""
+        if not cwd.startswith("/"):
+            continue
+        cwd = os.path.normpath(cwd)
+        at = s.get("last_activity") or s.get("created") or 0
+        when[cwd] = max(when.get(cwd, 0), at)
+    when.pop(home, None)
+    ranked = sorted(when, key=lambda p: when[p], reverse=True)
+    return dirs_not_gone(ranked[:RECENT_DIRS_KEEP])[:RECENT_DIRS_MAX]
+
+
+@app.get("/api/session/options")
+def api_session_options() -> Response:
+    """What the new-session sheet offers: the home folder its picker starts
+    from, the agents it can start (see agent_availability), and the folders
+    sessions were recently made or are now running in."""
+    avail = agent_availability()
+    return no_store(JSONResponse({
+        "home": os.path.expanduser("~"),
+        "agents": [{"id": aid, "label": label, "available": avail.get(aid, True)}
+                   for aid, (label, _) in SESSION_AGENTS.items()],
+        "recent": recent_dirs(),
+    }))
 
 
 # A generous line and no more: what this route is for is a command the user

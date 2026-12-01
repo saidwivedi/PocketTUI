@@ -997,6 +997,16 @@ const cfg = {
       localStorage.removeItem("pockettui_files_sort");
     }
   },
+  // What the new-session sheet's Start with row last created with: an agent id
+  // the server offered ("claude", "codex"), or "" for a plain shell.
+  get newAgent() {
+    const v = localStorage.getItem("pockettui_new_agent") || "";
+    return /^[a-z][a-z0-9-]{0,31}$/.test(v) ? v : "";
+  },
+  set newAgent(v) {
+    if (v) localStorage.setItem("pockettui_new_agent", v);
+    else localStorage.removeItem("pockettui_new_agent");
+  },
   // The anonymous usage summary (45-usage.js). On unless turned off, and off
   // means nothing is sent at all.
   get usageOff() { return localStorage.getItem("pockettui_usage_off") === "1"; },

@@ -2479,6 +2479,123 @@ html.term-open, body.term-open {
 }
 .sheet .seg button + button { border-left: 1px solid var(--hair); }
 .sheet .seg button[aria-checked="true"] { background: var(--umber-soft); color: var(--ink); }
+/* A segment as wide as its words, for a choice whose options differ in length
+   ("Shell", "Claude Code"): stretched, the short ones float in empty boxes. */
+.sheet .seg.seg-fit { display: inline-flex; max-width: 100%; }
+.sheet .seg.seg-fit button { flex: 0 0 auto; padding: 9px 16px; white-space: nowrap; }
+
+/* ---- the new-session sheet's Folder and Start with (06-session-list.js) ----
+   The folder row is a field you tap rather than type in, so it wears the
+   fields' own well and rim; the picker's list is the palette list's well with
+   the explorer's folder rows inside it. */
+#new-start > label, #new-agent-wrap > label { margin-top: 16px; }
+.new-dir-row {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px 0 13px;
+  font-family: var(--mono);
+  font-size: 13px;
+  text-align: left;
+  color: var(--ink);
+  background: var(--paper-rec);
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: border-color 0.18s var(--ease-out);
+}
+.new-dir-row:focus-visible { border-color: var(--umber); outline: none; }
+.new-dir-row:active { background: var(--umber-tint); }
+.new-dir-row .file-ic, .new-pick-row .file-ic { width: 17px; height: 17px; }
+/* One line that gives way in the middle: the head of the path ellipsises
+   first, down to "~/…", and only then does the last folder (fillPathLabel). */
+.new-dir-path { flex: 1 1 auto; min-width: 0; display: flex; white-space: nowrap; }
+.new-dir-path .head { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.new-dir-path .head.long { min-width: calc(3ch + 1px); }
+.new-dir-path .tail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.new-dir-chev { flex: 0 0 auto; display: inline-flex; width: 13px; height: 13px; color: var(--tertiary); }
+.new-dir-chev svg { width: 100%; height: 100%; }
+
+/* The picker is the same sheet at a fixed height, so the list scrolls between
+   the path at the top and the buttons at the foot rather than moving them. */
+#sheet-new.picking {
+  display: flex; flex-direction: column;
+  height: min(620px, 86vh);
+  overflow: hidden;
+}
+#new-pick { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+#new-pick[hidden] { display: none; }
+#new-pick > :not(.new-pick-list) { flex-shrink: 0; }
+#new-pick h2 { margin-bottom: 8px; }
+.new-pick-crumbs {
+  display: flex; align-items: center;
+  margin: 0 0 10px -4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+.new-pick-crumbs::-webkit-scrollbar { display: none; }
+.new-pick-crumbs .crumb {
+  justify-content: center;
+  min-width: 24px;
+  height: 30px;
+  padding: 0 4px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--secondary);
+}
+.new-pick-crumbs .crumb svg { width: 14px; height: 14px; color: var(--tertiary); }
+.new-pick-crumbs .crumb.current { color: var(--ink); cursor: default; }
+.new-pick-crumbs .crumb-sep { margin: 0 1px; color: var(--whisper); }
+.new-pick-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 12px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  background: var(--paper-rec);
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+}
+.new-pick-cap {
+  padding: 10px 13px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--tertiary);
+}
+.new-pick-row + .new-pick-cap { border-top: 1px solid var(--hair); margin-top: 0; }
+.new-pick-row {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px 0 13px;
+  font-family: var(--mono);
+  font-size: 13px;
+  text-align: left;
+  color: var(--ink);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+.new-pick-row + .new-pick-row { border-top: 1px solid var(--hair); }
+.new-pick-row:active { background: var(--umber-tint); }
+.new-pick-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.new-pick-note {
+  padding: 14px 13px;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 13px;
+  color: var(--tertiary);
+}
+@media (hover: hover) and (pointer: fine) {
+  .new-dir-row:hover { border-color: var(--hair-strong); }
+  .new-pick-row { min-height: 38px; }
+  .new-pick-row:hover { background: var(--umber-tint); }
+  .new-pick-crumbs .crumb:not(.current):hover { color: var(--ink); background: var(--umber-tint); }
+}
 /* The palette list: one scheme per row, in the same recessed well and hairline
    rim the engine rows above it use, so it reads as one more thing in the sheet. */
 #palette-list {
@@ -6579,6 +6696,8 @@ html.term-open #dbg-panel { opacity: 0.85; }
     opacity: 1;
     pointer-events: auto;
   }
+  /* The folder picker reads paths: wider than the form it replaces. */
+  #sheet-new.picking { max-width: 560px; }
 }
 
 /* ============================================================

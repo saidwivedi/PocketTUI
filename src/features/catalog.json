@@ -85,6 +85,28 @@
   "show": false
  },
  {
+  "id": "sessions.new-in-folder",
+  "group": "Stay attached to your work",
+  "title": "Start a session in a folder, with an agent running",
+  "outcome": "When creating a session, pick its folder from a browsable list with your recent folders on top, and choose whether it opens as a shell or with Claude Code or Codex already started there.",
+  "where": "Session list > + New session > Folder and Start with",
+  "surface": "both",
+  "gates": [],
+  "needs": "session_start",
+  "hidden": 3,
+  "agent": {
+   "kind": "http",
+   "text": "Pass dir to create the session in a folder and agent (claude or codex) to have that program's command typed and run in its shell; an unknown agent is refused before anything is created. GET /api/session/options lists which agents the user's login shell finds and the recently used folders.",
+   "contract": "POST /api/session  {name, dir?, agent?}  -> {session}"
+  },
+  "sources": [
+   "src/mobile/js/06-session-list.js:985-1341",
+   "app.py:3355-3544"
+  ],
+  "shot": null,
+  "show": false
+ },
+ {
   "id": "sessions.new-shortcut",
   "group": "Stay attached to your work",
   "title": "New session from the keyboard",

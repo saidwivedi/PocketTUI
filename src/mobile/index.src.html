@@ -1689,14 +1689,45 @@
 <!-- ============================================================
      NEW SESSION
      ============================================================ -->
+<!-- Two views of one sheet: the form, and the folder picker its Folder row
+     opens in place of it (06-session-list.js). Folder and Start with appear
+     only on a server with the session_start capability; anywhere else the
+     form is the name field alone. -->
 <div class="sheet" id="sheet-new">
+  <div id="new-form">
   <h2>New session</h2>
   <label for="new-name" class="opt">Name <span>optional</span></label>
   <input id="new-name" type="text" autocapitalize="off" autocorrect="off"
          spellcheck="false">
+  <div id="new-start" hidden>
+    <label id="new-dir-label">Folder</label>
+    <button type="button" id="btn-new-dir" class="new-dir-row"
+            aria-labelledby="new-dir-label new-dir-path">
+      <span class="file-ic dir"><svg><use href="#i-folder"/></svg></span>
+      <span class="new-dir-path" id="new-dir-path"></span>
+      <span class="new-dir-chev"><svg><use href="#i-m-chev-right"/></svg></span>
+    </button>
+    <div id="new-agent-wrap" hidden>
+      <label id="new-agent-label">Start with</label>
+      <div class="seg seg-fit" id="new-agent" role="radiogroup"
+           aria-labelledby="new-agent-label"></div>
+    </div>
+  </div>
   <div class="actions">
     <button type="button" id="btn-new-cancel">Cancel</button>
     <button type="button" class="primary" id="btn-new-create">Create</button>
+  </div>
+  </div>
+  <div id="new-pick" hidden>
+    <h2>Choose a folder</h2>
+    <div class="new-pick-crumbs" id="new-pick-crumbs"></div>
+    <input id="new-pick-filter" type="text" autocapitalize="off" autocorrect="off"
+           spellcheck="false" placeholder="Filter folders" aria-label="Filter folders">
+    <div class="new-pick-list" id="new-pick-list"></div>
+    <div class="actions">
+      <button type="button" id="btn-new-pick-back">Back</button>
+      <button type="button" class="primary" id="btn-new-pick-use">Use this folder</button>
+    </div>
   </div>
 </div>
 

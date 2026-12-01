@@ -984,18 +984,297 @@ function defaultSessionName() {
 
 function openNewSession() {
   $("new-name").value = "";
+  // Every sheet starts in home with the remembered Start with; the folder of
+  // the last one is a recent away, not a default to notice and undo.
+  newDir = "";
+  newAgent = cfg.newAgent;
+  showNewPick(false);
   // Show the name an empty field will produce, not a made-up example.
-  $("new-name").placeholder = defaultSessionName();
+  syncNewStart();
   showSheet(true, "sheet-new");
   $("new-name").focus();
+  if (newStartOn()) loadNewOpts();
 }
+
+// ---- the sheet's Folder and Start with rows ---------------------------------
+// The folder is picked, never typed: a second view of the same sheet lists the
+// server's folders (/api/fs/list, folders only) under a breadcrumb, with the
+// recent ones on top. Start with is a shell or one of the agents the server
+// says it can run there. Both need a server with session_start; against any
+// other the sheet is the name field alone, as it always was.
+let newDir = "";            // the picked folder; "" is home
+let newAgent = "";          // the wanted Start with; "" is a shell
+let newOpts = null;         // /api/session/options, for the server at newOptsAt
+let newOptsAt = "";
+let newOptsSeq = 0;
+let newPickPath = "";       // the folder the picker shows
+let newPickDirs = null;     // its folders once listed
+let newPickState = "loading";
+let newPickSeq = 0;
+let newPickCtrl = null;
+
+function newStartOn() { return !demoApiOn() && hasCapStrict("session_start"); }
+
+// The options answer only stands for the computer it came from.
+function newOptsNow() { return newOpts && newOptsAt === apiURL("") ? newOpts : null; }
+
+function newHome() {
+  const o = newOptsNow();
+  return (o && o.home) || "";
+}
+
+async function loadNewOpts() {
+  const seq = ++newOptsSeq;
+  const at = apiURL("");
+  try {
+    const r = await fetch(apiURL("api/session/options"),
+                          { cache: "no-store", headers: authHeaders() });
+    const data = r.ok ? await r.json().catch(() => null) : null;
+    if (seq !== newOptsSeq || !data) return;
+    newOpts = data;
+    newOptsAt = at;
+    syncNewStart();
+    if (newPickOpen()) renderNewPick();
+  } catch (e) {
+    dbg("session options failed:", e);
+  }
+}
+
+// The agents to offer, as [{id, label}]; none at all hides the row.
+function newAgentsOffered() {
+  const o = newOptsNow();
+  return o && Array.isArray(o.agents)
+    ? o.agents.filter((a) => a && a.available && a.id && a.label) : [];
+}
+
+// The Start with a Create now would use: the wanted one where it is on offer.
+function newAgentChosen() {
+  return newAgentsOffered().some((a) => a.id === newAgent) ? newAgent : "";
+}
+
+// "~" for home and "~/..." under it, the way the explorer's crumbs say it.
+function tildePath(p) {
+  const home = newHome();
+  if (!p || p === "~" || (home && p === home)) return "~";
+  if (home && p.startsWith(home + "/")) return "~" + p.slice(home.length);
+  return p;
+}
+
+// A path in one line that keeps its last folder whole: what gives way to a
+// narrow row is the middle of the path, not the name the user picked.
+function fillPathLabel(node, path) {
+  const shown = tildePath(path);
+  node.textContent = "";
+  node.title = shown;
+  const cut = shown.length > 1 ? shown.lastIndexOf("/", shown.length - 2) : -1;
+  if (cut < 0) { node.appendChild(el("span", { class: "tail" }, shown)); return; }
+  const head = shown.slice(0, cut + 1);
+  node.appendChild(el("span", { class: head.length > 3 ? "head long" : "head" }, head));
+  node.appendChild(el("span", { class: "tail" }, shown.slice(cut + 1)));
+}
+
+// A folder's name as a session name validate_session_name accepts: tmux's
+// separators become dashes and anything unprintable goes. Short enough that
+// createSessionNamed's -2..-5 still fits under the server's 60.
+function folderSessionName(path) {
+  const n = baseName(path)
+    .replace(/[.:]/g, "-")
+    .replace(/[\p{C}\p{Z}]/gu, (c) => (c === " " ? " " : ""))
+    .replace(/-+/g, "-").replace(/^[-\s]+|[-\s]+$/g, "")
+    .slice(0, 56).replace(/[-\s]+$/, "");
+  return n || defaultSessionName();
+}
+
+function newDefaultName() {
+  return newDir ? folderSessionName(newDir) : defaultSessionName();
+}
+
+function syncNewStart() {
+  const on = newStartOn();
+  $("new-start").hidden = !on;
+  $("new-name").placeholder = on ? newDefaultName() : defaultSessionName();
+  if (!on) return;
+  fillPathLabel($("new-dir-path"), newDir || "~");
+  const offered = newAgentsOffered();
+  $("new-agent-wrap").hidden = offered.length === 0;
+  const seg = $("new-agent");
+  seg.textContent = "";
+  const chosen = newAgentChosen();
+  for (const a of [{ id: "", label: "Shell" }, ...offered]) {
+    const b = el("button", { type: "button", role: "radio",
+                             "aria-checked": String(a.id === chosen) }, a.label);
+    b.addEventListener("click", () => { newAgent = a.id; syncNewStart(); });
+    seg.appendChild(b);
+  }
+}
+
+function newPickOpen() { return !$("new-pick").hidden; }
+
+function showNewPick(on) {
+  if (!on) {
+    newPickSeq++;
+    if (newPickCtrl) newPickCtrl.abort();
+    newPickCtrl = null;
+  }
+  $("new-form").hidden = on;
+  $("new-pick").hidden = !on;
+  $("sheet-new").classList.toggle("picking", on);
+}
+
+function openNewPick() {
+  if (document.activeElement) document.activeElement.blur();
+  showNewPick(true);
+  loadNewPick(newDir || newHome() || "~");
+  // Not on a phone: the keyboard would come up over the list being browsed.
+  if (!touchOnly()) $("new-pick-filter").focus();
+}
+
+// Escape and Back: to the form, never out of the whole flow.
+function closeNewPick() {
+  showNewPick(false);
+  syncNewStart();
+  if (!touchOnly()) $("btn-new-dir").focus();
+}
+
+function pickNewDir(path) {
+  const home = newHome();
+  newDir = !path || path === "~" || (home && path === home) ? "" : path;
+  closeNewPick();
+}
+
+// The newest load wins, as in the explorer's loadDir: a folder on a slow mount
+// can take a minute to list, and the one tapped after it must not be painted
+// over by it.
+async function loadNewPick(path) {
+  if (newPickCtrl) newPickCtrl.abort();
+  const seq = ++newPickSeq;
+  const ctrl = newPickCtrl = new AbortController();
+  newPickPath = path;
+  newPickDirs = null;
+  newPickState = "loading";
+  $("new-pick-filter").value = "";
+  renderNewPick();
+  try {
+    const r = await fetch(apiURL("api/fs/list?path=" + encodeURIComponent(path)),
+                          { cache: "no-store", headers: authHeaders(), signal: ctrl.signal });
+    if (r.status === 401) { rejectToken(); throw new Error("unauthorized"); }
+    const data = await r.json().catch(() => null);
+    if (seq !== newPickSeq) return;
+    if (!r.ok || !data) throw new Error((data && data.error) || "HTTP " + r.status);
+    newPickPath = data.path;
+    newPickDirs = (data.entries || []).filter((e) => e.type === "dir");
+    newPickState = "ok";
+  } catch (e) {
+    if (seq !== newPickSeq) return;
+    dbg("folder picker list failed:", e);
+    newPickState = "error";
+  } finally {
+    if (seq === newPickSeq) newPickCtrl = null;
+  }
+  renderNewPick();
+}
+
+function renderNewPickCrumbs() {
+  const wrap = $("new-pick-crumbs");
+  wrap.textContent = "";
+  const home = newHome();
+  const path = newPickPath === "~" ? home || "~" : newPickPath;
+  let parts, prefix;
+  const underHome = path === "~" || (home && (path === home || path.startsWith(home + "/")));
+  if (underHome) {
+    parts = path === "~" ? [] : path.slice(home.length).split("/").filter(Boolean);
+    prefix = path === "~" ? "~" : home;
+  } else {
+    parts = path.split("/").filter(Boolean);
+    prefix = "";
+  }
+  const crumb = (label, target, current) => {
+    const b = el("button", { type: "button", class: "crumb" + (current ? " current" : "") }, label);
+    if (current) b.setAttribute("aria-current", "location");
+    else b.addEventListener("click", () => loadNewPick(target));
+    return b;
+  };
+  const root = crumb(underHome ? svgIcon("i-m-home") : "/", prefix || "/", parts.length === 0);
+  if (underHome) root.setAttribute("aria-label", "Home");
+  wrap.appendChild(root);
+  parts.forEach((seg, i) => {
+    prefix += "/" + seg;
+    wrap.appendChild(el("span", { class: "crumb-sep" }, svgIcon("i-m-chev-right")));
+    wrap.appendChild(crumb(seg, prefix, i === parts.length - 1));
+  });
+  wrap.scrollLeft = wrap.scrollWidth;
+}
+
+function newPickRow(label, onClick, icon) {
+  const name = el("span", { class: "new-pick-name" });
+  if (typeof label === "string") name.textContent = label;
+  else name.appendChild(label);
+  const row = el("button", { type: "button", class: "new-pick-row" },
+    el("span", { class: "file-ic dir" }, svgIcon("i-folder")), name,
+    icon ? el("span", { class: "new-dir-chev" }, svgIcon(icon)) : null);
+  row.addEventListener("click", onClick);
+  return row;
+}
+
+function newPickMatches() {
+  const f = $("new-pick-filter").value.trim().toLowerCase();
+  const dirs = newPickDirs || [];
+  return f ? dirs.filter((d) => d.name.toLowerCase().includes(f)) : dirs;
+}
+
+function renderNewPick() {
+  renderNewPickCrumbs();
+  const list = $("new-pick-list");
+  list.textContent = "";
+  const filtering = !!$("new-pick-filter").value.trim();
+  const o = newOptsNow();
+  const recent = !filtering && o && Array.isArray(o.recent) ? o.recent.filter(Boolean) : [];
+  const cap = (text) => el("div", { class: "new-pick-cap" }, text);
+  const note = (text) => el("div", { class: "new-pick-note" }, text);
+  if (recent.length) {
+    list.appendChild(cap("Recent"));
+    for (const p of recent) {
+      const label = el("span", { class: "new-dir-path" });
+      fillPathLabel(label, p);
+      list.appendChild(newPickRow(label, () => pickNewDir(p)));
+    }
+    list.appendChild(cap("Folders"));
+  }
+  if (newPickState === "loading") { list.appendChild(note("Loading\u2026")); }
+  else if (newPickState === "error") { list.appendChild(note("Couldn\u2019t read this folder")); }
+  else {
+    const dirs = newPickMatches();
+    if (!dirs.length) list.appendChild(note(filtering ? "No folders match" : "No folders here"));
+    for (const d of dirs) {
+      list.appendChild(newPickRow(d.name, () => loadNewPick(joinPath(newPickPath, d.name)),
+                                  "i-m-chev-right"));
+    }
+  }
+  $("btn-new-pick-use").disabled = newPickState === "error";
+}
+
+$("btn-new-dir").addEventListener("click", openNewPick);
+$("btn-new-pick-back").addEventListener("click", closeNewPick);
+$("btn-new-pick-use").addEventListener("click", () => pickNewDir(newPickPath));
+$("new-pick-filter").addEventListener("input", renderNewPick);
+// Enter goes into the first folder the filter leaves, the way a shell's
+// completion takes the only candidate.
+$("new-pick-filter").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.isComposing || newPickState !== "ok") return;
+  const first = newPickMatches()[0];
+  if (!first) return;
+  e.preventDefault();
+  loadNewPick(joinPath(newPickPath, first.name));
+});
 
 // The create call on its own, without the form around it: the new-session sheet
 // reads a name from its field, and a staged command has no field to read, but
 // both need a session that exists first. Returns what the server answered, so
 // the caller can name its own failure. `exact` means the name came from the
 // user and is not the shell's to suffix.
-async function createSessionNamed(base, exact) {
+// `start` is the sheet's {dir, agent}; without it the session is a shell in
+// home, which is all every other caller asks for.
+async function createSessionNamed(base, exact, start) {
   let data = null, r = null;
   // Two auto-named sessions in the same minute collide; suffix past it rather
   // than blaming the user for a name they never chose.
@@ -1004,7 +1283,8 @@ async function createSessionNamed(base, exact) {
     r = await fetch(apiURL("api/session"), {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ name: name, dir: "" }),
+      body: JSON.stringify(Object.assign({ name: name, dir: (start && start.dir) || "" },
+                                         start && start.agent ? { agent: start.agent } : {})),
     });
     data = await r.json().catch(() => null);
     const dup = data && data.error && data.error.includes("already exists");
@@ -1025,12 +1305,12 @@ let creatingSession = false;
 // a name from its field and the chord has none to read, but both end the same
 // way — the session on screen and the rail already showing it. `exact` means
 // the name came from the user and is not the shell's to suffix.
-async function createAndOpenSession(base, exact) {
+async function createAndOpenSession(base, exact, start) {
   if (creatingSession) return;
   usageCount("newsess");
   creatingSession = true;
   try {
-    const made = await createSessionNamed(base, exact);
+    const made = await createSessionNamed(base, exact, start);
     if (!made.session) { toast(made.error || "Couldn't create the session"); return; }
     // Harmless with nothing open — every sheet is already not showing — and
     // the one path that does have a sheet up needs it gone.
@@ -1055,7 +1335,16 @@ async function createSession() {
   for (const c of [".", ":"]) {
     if (typed.includes(c)) { toast("Names can't contain " + c); return; }
   }
-  await createAndOpenSession(typed || defaultSessionName(), !!typed);
+  if (!newStartOn()) {
+    await createAndOpenSession(typed || defaultSessionName(), !!typed);
+    return;
+  }
+  const agent = newAgentChosen();
+  // Remembered only from a row the user could see: a sheet sent before the
+  // server said what it offers has not chosen anything.
+  if (!$("new-agent-wrap").hidden) cfg.newAgent = agent;
+  await createAndOpenSession(typed || newDefaultName(), !!typed,
+                             { dir: newDir, agent: agent });
 }
 
 $("btn-new").addEventListener("click", openNewSession);
