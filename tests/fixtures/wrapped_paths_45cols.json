@@ -1,0 +1,228 @@
+{
+ "cols": 45,
+ "source": "Claude Code v2.1 and Codex 0.159 at 45 columns, tmux capture-pane -p; the path is substituted character for character so every wrap point is where the programs put it",
+ "cases": [
+  {
+   "name": "claude-code prose",
+   "rows": [
+    "● The plot is saved at",
+    "  /srv/user01-2026/a/project_main/outputs_v2/",
+    "  proj/outputs/experiment_with_a_long_name/fi",
+    "  gures/training_loss_curve.png and looks",
+    "  fine."
+   ],
+   "links": [
+    [],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    []
+   ]
+  },
+  {
+   "name": "claude-code bullet then code block",
+   "rows": [
+    "  - /srv/user01-2026/a/project_main/outputs_v",
+    "    2/proj/outputs/experiment_with_a_long_nam",
+    "    e/figures/training_loss_curve.png",
+    "    /srv/user01-2026/a/project_main/outputs_v",
+    "    2/proj/outputs/experiment_with_a_long_nam",
+    "    e/figures/training_loss_curve.png"
+   ],
+   "links": [
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ]
+   ]
+  },
+  {
+   "name": "claude-code numbered item (5-column indent)",
+   "rows": [
+    "● 1. /srv/user01-2026/a/project_main/outputs_",
+    "     v2/proj/outputs/experiment_with_a_long_n",
+    "     ame/figures/training_loss_curve.png",
+    "  2. second"
+   ],
+   "links": [
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    []
+   ]
+  },
+  {
+   "name": "claude-code nested bullet (6-column indent)",
+   "rows": [
+    "  - files",
+    "    - /srv/user01-2026/a/project_main/outputs",
+    "      _v2/proj/outputs/experiment_with_a_long",
+    "      _name/figures/training_loss_curve.png"
+   ],
+   "links": [
+    [],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ]
+   ]
+  },
+  {
+   "name": "claude-code blockquote (bar gutter)",
+   "rows": [
+    "  ▎ see /srv/user01-2026/a/project_main/outpu",
+    "  ▎ ts_v2/proj/outputs/experiment_with_a_long",
+    "  ▎ _name/figures/training_loss_curve.png"
+   ],
+   "links": [
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ]
+   ]
+  },
+  {
+   "name": "codex prose (breaks after / and -, short of the edge)",
+   "rows": [
+    "• The plot is saved at /srv/user01-2026/",
+    "  a/project_main/outputs_v2/proj/outputs/",
+    "  experiment_with_a_long_name/figures/",
+    "  training_loss_curve.png and looks fine."
+   ],
+   "links": [
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ]
+   ]
+  },
+  {
+   "name": "codex bullet then code block",
+   "rows": [
+    "  • /srv/user01-2026/a/project_main/",
+    "    outputs_v2/proj/outputs/",
+    "    experiment_with_a_long_name/figures/",
+    "    training_loss_curve.png",
+    "    /srv/user01-2026/a/project_main/",
+    "    outputs_v2/proj/outputs/",
+    "    experiment_with_a_long_name/figures/",
+    "    training_loss_curve.png"
+   ],
+   "links": [
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ]
+   ]
+  },
+  {
+   "name": "codex prompt echo",
+   "rows": [
+    "› Do not run any tools. Reply with exactly",
+    "  three lines: line 1: The plot is saved",
+    "  at /srv/user01-2026/a/project_main/",
+    "  outputs_v2/proj/outputs/",
+    "  experiment_with_a_long_name/figures/",
+    "  training_loss_curve.png and looks fine.",
+    "  line 2: a markdown bullet '- /srv/user01-",
+    "  2026/a/project_main/outputs_v2/proj/",
+    "  outputs/experiment_with_a_long_name/",
+    "  figures/training_loss_curve.png'. line 3:",
+    "  the path in backticks."
+   ],
+   "links": [
+    [],
+    [],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    [
+     "/srv/user01-2026/a/project_main/outputs_v2/proj/outputs/experiment_with_a_long_name/figures/training_loss_curve.png"
+    ],
+    []
+   ]
+  }
+ ]
+}

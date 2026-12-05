@@ -1559,6 +1559,91 @@ def _node_json(tmp_path, name, harness):
                                      capture_output=True).stdout.decode())
 
 
+def _terminal_links(doc, tmp_path, cases):
+    """Run the terminal link matcher (08-links.js) over rows of text, as a
+    buffer of hard-newline rows the way tmux repaints them. Answers, per case
+    and row, the paths the mouse path's provider returns for that row and the
+    paths a tap on any cell of that row resolves to."""
+    at = doc.index("\nconst LOCAL_PATH_RE") + 1
+    code = _js_chunk(doc, "const FILES_MEDIA_RE") + "\n" + \
+        doc[at:doc.index("\n// Which of the two things a tapped URL", at)]
+    return _node_json(tmp_path, "links.mjs", code + """
+let term;
+const out = [];
+for (const c of %s) {
+  const rows = c.rows.map(r => r.padEnd(c.cols, " "));
+  term = { cols: c.cols, buffer: { active: { getLine: i => rows[i] === undefined ? undefined
+    : { isWrapped: false, translateToString: (trim, s, e) => rows[i].slice(s, e) } } } };
+  out.push(rows.map((_, i) => {
+    let provided;
+    provideTermLinks(i + 1, l => { provided = l; });
+    const tapped = new Set();
+    for (let x = 1; x <= c.cols; x++) {
+      const hit = linkAt(x, i + 1);
+      if (hit) tapped.add(hit.path);
+    }
+    return { provided: (provided || []).map(l => l.text), tapped: [...tapped] };
+  }));
+}
+console.log(JSON.stringify(out));
+""" % json.dumps(cases))
+
+
+def test_a_wrapped_path_links_whole_from_every_row(doc, tmp_path):
+    """Founder, 2026-12-05: on a narrow pane a path that wraps over two or
+    three rows did not open when tapped or clicked. The rows are what Claude
+    Code and Codex really print at 45 columns: Claude Code indents a numbered
+    item's continuation 5 columns and a nested bullet's 6 (past the 4 a seam
+    used to hide) and repeats a blockquote's bar on every row; Codex breaks a
+    path after a "/" or a "-", well short of the edge. Each must come out as
+    the one whole path, from every row it covers, by click and by tap."""
+    fixture = json.loads((REPO / "tests/fixtures/wrapped_paths_45cols.json")
+                         .read_text("utf-8"))
+    cases = [dict(c, cols=fixture["cols"]) for c in fixture["cases"]]
+    got = _terminal_links(doc, tmp_path, cases)
+    for case, rows in zip(cases, got):
+        for i, (want, row) in enumerate(zip(case["links"], rows)):
+            assert row["provided"] == want, (case["name"], i + 1, case["rows"][i])
+            assert row["tapped"] == want, (case["name"], i + 1, case["rows"][i])
+
+
+@pytest.mark.parametrize("name,cols,rows,links", [
+    # A row that is full by chance, then unrelated text: the media path stops
+    # at its extension rather than gluing on the next row's first word.
+    ("coincidentally full", 19, ["see /x/a/plot12.png", "  and then more"],
+     [["/x/a/plot12.png"], []]),
+    ("two paths on a row", 40, ["/a/b.png and /c/d.jpg"],
+     [["/a/b.png", "/c/d.jpg"], []]),
+    ("url", 40, ["open https://example.com/a/b.png now"],
+     [["https://example.com/a/b.png"]]),
+    # A listing of long paths, one per row: a row ending in "/" is not the
+    # start of the next row's path when that row starts a path of its own.
+    ("listing of folders", 45,
+     ["/home/user/project/outputs/run_a/", "/home/user/project/outputs/run_b/"],
+     [["/home/user/project/outputs/run_a/"], ["/home/user/project/outputs/run_b/"]]),
+    ("listing of files", 45,
+     ["/home/user/project/outputs/run_a/plot.png",
+      "/home/user/project/outputs/run_b/plot.png"],
+     [["/home/user/project/outputs/run_a/plot.png"],
+      ["/home/user/project/outputs/run_b/plot.png"]]),
+    # A folder at the end of a short row, then prose: the next row's first
+    # word would have fitted, so no wrapper broke there.
+    ("folder then prose", 45,
+     ["  Saved everything to /home/user/outputs/", "  and it is done."],
+     [["/home/user/outputs/"], []]),
+    # An indent deeper than where the row above's text started is a new block.
+    ("deeper block under a full row", 30,
+     ["  see /home/user/project/plots", "          and more text here"],
+     [["/home/user/project/plots"], []]),
+])
+def test_a_wrapped_path_join_leaves_unrelated_rows_apart(doc, tmp_path, name, cols,
+                                                         rows, links):
+    got = _terminal_links(doc, tmp_path, [{"cols": cols, "rows": rows}])[0]
+    for i, want in enumerate(links[:len(rows)]):
+        assert got[i]["provided"] == want, (name, i + 1)
+        assert got[i]["tapped"] == want, (name, i + 1)
+
+
 def _explorer_popstate(doc):
     at = doc.index('\nwindow.addEventListener("popstate", () => {') + 1
     return doc[at:doc.index("\n});\n", at) + 5]

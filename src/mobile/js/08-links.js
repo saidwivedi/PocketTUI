@@ -36,15 +36,22 @@ function rowIsFull(line, cols) {
 // scrolled out between the hover and this call).
 //
 // Two rows join when the next one's isWrapped is set (a soft wrap, which is what
-// locally-typed input produces) or when this one is full (tmux's hard-newline
-// repaint). Joining too eagerly is harmless: the regex still needs a real /path.ext
-// to produce a link, and it is anchored at / or ~ so a seam between two unrelated
-// rows cannot invent one.
+// locally-typed input produces), when this one is full (tmux's hard-newline
+// repaint), or when the pair has the shape of a program's own wrap that stops
+// short of the edge (stitchAt). Joining too eagerly is harmless: the regex still
+// needs a real /path.ext to produce a link, and it is anchored at / or ~ so a
+// seam between two unrelated rows cannot invent one.
+function rowsJoin(line, next, cols) {
+  return next.isWrapped || rowIsFull(line, cols)
+    || !!stitchAt(line.translateToString(false, 0, cols),
+                  next.translateToString(false, 0, cols), cols);
+}
+
 function logicalLine(buf, y, cols) {
   let first = y;
   for (let n = 0; n < LOGICAL_MAX_ROWS && first > 1; n++) {
     const prev = buf.getLine(first - 2), cur = buf.getLine(first - 1);
-    if (!prev || !((cur && cur.isWrapped) || rowIsFull(prev, cols))) break;
+    if (!prev || !cur || !rowsJoin(prev, cur, cols)) break;
     first--;
   }
   let text = "", last = first;
@@ -53,7 +60,7 @@ function logicalLine(buf, y, cols) {
     if (!line) return null;
     text += line.translateToString(false, 0, cols);
     const next = buf.getLine(last);
-    if (!next || !(next.isWrapped || rowIsFull(line, cols))) break;
+    if (!next || !rowsJoin(line, next, cols)) break;
     if (last - first >= LOGICAL_MAX_ROWS) break;
     last++;
   }
@@ -66,35 +73,71 @@ function cellAt(offset, first, cols) {
   return { x: (offset % cols) + 1, y: first + Math.floor(offset / cols) };
 }
 
-// How many leading spaces a continuation row may hide at a seam. A program that
-// wraps its own output (Claude Code's markdown, at pane width) indents the
+// How many leading spaces a continuation row may always hide at a seam. A program
+// that wraps its own output (Claude Code's markdown, at pane width) indents the
 // continuation by a couple of spaces, which lands mid-path and stops the regex.
+// A deeper indent is hidden too when it is no deeper than where the wrapped text
+// started on the row above: a numbered item's continuation sits 5 columns in, a
+// nested bullet's 6, both under the path they continue. An indent deeper than
+// that is a new block, not the rest of this one.
 const MAX_STITCH_INDENT = 4;
 
+// A bar a program repeats down the left of a block it wraps (Claude Code's
+// blockquote draws "  ▎ " on every row). Hidden like an indent, but only where
+// the row above has the same bar in the same column.
+const STITCH_GUTTERS = "▎▍▌▏│┃";
+
+// Where a path crosses from `row` into `next` (both untrimmed, `cols` wide), or
+// null: {end} is how much of `row` the path runs through, {skip} how much of the
+// front of `next` sits in front of its continuation.
+//
+// A full row that does not end in a space is the shape of a wrap, never of a
+// sentence that merely filled the row. A row that stops short of the edge is a
+// wrap only in one shape: Codex breaks a long path after a "/" or a "-" and
+// starts the rest on the next row, so the row ends in one of those and the next
+// row's first word is longer than the room left on this one; a wrapper only
+// breaks what did not fit. A next row starting with "/" or "~" is a new path,
+// not the rest of this one ("…/run_a/" over "/…/run_b/" in a listing).
+function stitchAt(row, next, cols) {
+  const end = row.trimEnd().length;
+  if (!end) return null;
+  let skip = 0;
+  while (skip < cols && (next[skip] === " "
+    || (STITCH_GUTTERS.indexOf(next[skip]) !== -1 && row[skip] === next[skip]))) skip++;
+  // All-space continuation rows are not indents; leave them alone.
+  if (skip >= cols) return null;
+  const from = row.lastIndexOf(" ", end - 1) + 1;
+  const aligned = skip <= Math.max(MAX_STITCH_INDENT, from);
+  if (end === cols) return { end, skip: aligned ? skip : 0 };
+  if (!aligned) return null;
+  const last = row[end - 1], head = next[skip];
+  if ((last !== "/" && last !== "-") || head === "/" || head === "~") return null;
+  let word = next.indexOf(" ", skip);
+  if (word === -1) word = cols;
+  return word - skip > cols - end ? { end, skip } : null;
+}
+
 // The logical line rewritten for matching, with a map back to joined offsets.
-// At each row seam whose previous row is edge-to-edge full and does not end in a
-// space — the shape of a wrap, never of a sentence that merely filled the row —
-// a leading run of spaces on the continuation row is dropped, so the two halves
-// of a path meet. `map[i]` is the joined offset of stitched character i; the
-// elided cells are exactly those the map skips, and the ranges built from it
-// still cover them because they sit between two kept offsets.
+// At each seam stitchAt accepts, the continuation's indent (and, for a row that
+// stopped short, the padding after it) is dropped, so the two halves of a path
+// meet. `map[i]` is the joined offset of stitched character i; the elided cells
+// are exactly those the map skips, and the ranges built from it still cover them
+// because they sit between two kept offsets. `cuts` is where each row ends in
+// the stitched text, for matchesOn's row-boundary passes.
 function stitchedText(text, cols) {
-  let out = "", map = [];
-  for (let i = 0; i < text.length; i++) {
-    if (i && i % cols === 0) {
-      const rowEnd = text[i - 1];
-      const full = text.slice(i - cols, i).trimEnd().length === cols;
-      if (full && rowEnd !== " ") {
-        let n = 0;
-        while (n < MAX_STITCH_INDENT && text[i + n] === " ") n++;
-        // All-space continuation rows are not indents; leave them alone.
-        if (n && n < cols) i += n;
-      }
+  let out = "", map = [], cuts = [], skip = 0;
+  for (let at = 0; at < text.length; at += cols) {
+    const row = text.slice(at, at + cols), next = text.slice(at + cols, at + 2 * cols);
+    const seam = next ? stitchAt(row, next, cols) : null;
+    const end = seam ? seam.end : cols;
+    for (let i = skip; i < end; i++) {
+      out += row[i];
+      map.push(at + i);
     }
-    out += text[i];
-    map.push(i);
+    cuts.push(out.length);
+    skip = seam ? seam.skip : 0;
   }
-  return { text: out, map };
+  return { text: out, map, cuts };
 }
 
 // Every image path on the logical line through buffer row y, as {path, start, end}
@@ -125,7 +168,7 @@ function matchesOn(y, re, trim, prefer) {
   const rows = logical.last - logical.first + 1;
   for (const src of [{ text: logical.text, map: null }, stitched]) {
     for (let r = rows; r >= 1; r--) {
-      const text = src.text.slice(0, r * cols);
+      const text = src.text.slice(0, src.cuts ? src.cuts[r - 1] : r * cols);
       re.lastIndex = 0;
       let m;
       while ((m = re.exec(text)) !== null) {
