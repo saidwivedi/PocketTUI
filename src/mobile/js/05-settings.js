@@ -4,7 +4,8 @@
 // One scrim serves every sheet, so closing means closing whichever is open.
 const SHEET_IDS = ["sheet-settings", "sheet-new", "sheet-session",
                    "sheet-file-actions", "sheet-files-add", "sheet-confirm",
-                   "sheet-prompt", "sheet-report", "sheet-usage", "sheet-conflict"];
+                   "sheet-prompt", "sheet-report", "sheet-usage", "sheet-conflict",
+                   "sheet-custom-key"];
 function showSheet(on, id="sheet-settings") {
   // The session list's computer switcher is a dropdown under this layer: a
   // sheet coming up over it has to take it down, or closing the sheet uncovers
@@ -65,6 +66,8 @@ document.addEventListener("keydown", (e) => {
   else if ($("sheet-new").classList.contains("show") && newPickOpen() && newPathEditing()) {
     closeNewPathEdit(true);
   } else if ($("sheet-new").classList.contains("show") && newPickOpen()) closeNewPick();
+  // The custom key sheet's action list steps back to its editor the same way.
+  else if ($("sheet-custom-key").classList.contains("show") && ckPickOpen()) ckShowPick(false);
   else showSheet(false);
 }, true);
 

@@ -62,6 +62,9 @@
       <path d="M20.5 12l-3.2 3v-6z" fill="currentColor" stroke="none"/>
       <path d="M12 8.6v6.8M8.6 12h6.8"/>
     </symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13.6 3.5L5.8 13.3h5.6l-1 7.2 7.8-9.8h-5.6z"/>
+    </symbol>
     <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>
     </symbol>
@@ -1805,6 +1808,66 @@
     <button type="button" class="primary" id="btn-session-save">Save</button>
   </div>
   <button type="button" id="btn-session-kill">Kill session</button>
+</div>
+
+<!-- ============================================================
+     CUSTOM KEY (52-custom-keys.js)
+     ============================================================ -->
+<!-- Two views of one sheet, like the new-session sheet: the editor for one of
+     the phone's custom key-bar buttons, and the list of Claude Code actions
+     its row opens in place of it. -->
+<div class="sheet" id="sheet-custom-key">
+  <div id="ck-form">
+  <h2>Custom key</h2>
+  <label for="ck-label">Label</label>
+  <input id="ck-label" type="text" maxlength="5" autocomplete="off" autocapitalize="off"
+         autocorrect="off" spellcheck="false" placeholder="Name">
+  <div id="ck-keys-block">
+    <label class="ck-gap" id="ck-sends-label">Sends</label>
+    <div class="ck-sends" id="ck-sends">
+      <span class="ck-chips" id="ck-chips"></span>
+      <input id="ck-type" type="text" autocomplete="off" autocapitalize="off" autocorrect="off"
+             spellcheck="false" aria-labelledby="ck-sends-label" enterkeyhint="done">
+      <button type="button" class="ck-x" id="btn-ck-clear-steps" aria-label="Remove all keys"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <div class="ck-builder" id="ck-builder">
+      <button type="button" data-mod="ctrl">ctrl</button>
+      <button type="button" data-mod="alt">alt</button>
+      <button type="button" data-mod="shift">shift</button>
+      <button type="button" data-key="esc">esc</button>
+      <button type="button" data-key="tab">tab</button>
+      <button type="button" data-key="enter" class="glyph" aria-label="Enter">&#9166;</button>
+    </div>
+    <p class="row-hint">Tap a modifier, then type a key</p>
+  </div>
+  <div class="toggle-row">
+    <label for="ck-text-toggle">Text</label>
+    <input id="ck-text-toggle" type="checkbox">
+  </div>
+  <p class="row-hint">Send typed text instead, e.g. /compact</p>
+  <div id="ck-text-block" hidden>
+    <input id="ck-text" class="ck-gap" type="text" autocomplete="off" autocapitalize="off"
+           autocorrect="off" spellcheck="false" placeholder="/compact" aria-label="Text to send">
+    <div class="toggle-row">
+      <label for="ck-enter-toggle">Enter after</label>
+      <input id="ck-enter-toggle" type="checkbox">
+    </div>
+  </div>
+  <button type="button" class="new-dir-row ck-pick" id="btn-ck-pick"><span>Pick a Claude Code action</span>
+    <span class="new-dir-chev"><svg><use href="#i-m-chev-right"/></svg></span></button>
+  <div class="actions">
+    <button type="button" class="ck-left" id="btn-ck-clear">Clear</button>
+    <button type="button" class="primary" id="btn-ck-save">Save</button>
+  </div>
+  </div>
+  <div id="ck-pick" hidden>
+    <h2>Pick a Claude Code action</h2>
+    <div class="list-rows ck-actions" id="ck-actions"></div>
+    <p class="row-hint">Background sends ctrl+b twice because tmux takes the first.</p>
+    <div class="actions">
+      <button type="button" id="btn-ck-pick-cancel">Cancel</button>
+    </div>
+  </div>
 </div>
 
 <!-- ============================================================

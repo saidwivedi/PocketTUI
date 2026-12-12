@@ -12,10 +12,10 @@
 // swipe sends instead of the tap. Toggles (arrows, mic, close) carry none —
 // they have no seq to trade.
 const KEYS = [
-  { label: "esc",   seq: "\x1b",  cls: "span-2", swipe: { seq: "`" } },
-  { label: "tab",   seq: "\t",    cls: "span-2", swipe: { seq: "|" } },
-  { label: "ctrl",  mod: "ctrl",  cls: "span-2", swipe: { seq: "~" } },
-  { label: "shift", mod: "shift", cls: "span-2", swipe: { seq: "_" } },
+  { label: "esc",   seq: "\x1b",  cls: "span-2 k-esc", swipe: { seq: "`" } },
+  { label: "tab",   seq: "\t",    cls: "span-2 k-tab", swipe: { seq: "|" } },
+  { label: "ctrl",  mod: "ctrl",  cls: "span-2 k-ctrl", swipe: { seq: "~" } },
+  { label: "shift", mod: "shift", cls: "span-2 k-shift", swipe: { seq: "_" } },
   // Meta, for the line editors: alt+b/f/. and friends arrive as ESC-prefixed
   // characters, composed in seqWithMods and the typed-character hook exactly
   // like ctrl and shift are. Gated on cfg.altKeyOn — off by default, like the
@@ -33,7 +33,7 @@ const KEYS = [
     swipe: { seq: "-" } },
   { label: "⌫",     seq: "\x7f",  narrow: true, repeat: true, cls: "span-2 k-bs", aria: "Backspace",
     swipe: { seq: "\x1b[3~" } },
-  { icon: "i-arrows", arrows: true, narrow: true, only: "collapsed", aria: "Show arrow keys" },
+  { icon: "i-arrows", arrows: true, narrow: true, only: "collapsed", cls: "k-arrows", aria: "Show arrow keys" },
   // Focus is the point of this key, not a side effect — it opens the compose
   // strip and puts the caret in it, so it shares the keyboard toggle's exemption
   // from the focus-preserving preventDefault below. It keeps the mic face while
@@ -48,6 +48,9 @@ const KEYS = [
   // they are — arrow work and file browsing are different errands anyway.
   { icon: "i-folder", files: true, narrow: true, only: "collapsed",
     cls: "k-files", aria: "Browse files in the session's folder" },
+  // Touch only (see buildKeybar()): shows or hides the custom rows under the
+  // bar (setCustomPanel), and stays in its place while they are open.
+  { icon: "i-bolt", customs: true, narrow: true, cls: "k-custom", aria: "Show custom keys" },
   // Pill only, like the report key below and hidden by the same CSS: the pane
   // wants the width of a two-pane layout, so the phone does not carry a way
   // into it (founder, 2026-09-21). Shown only once a server says it can proxy.
@@ -82,10 +85,227 @@ let arrowsOpen = false;
 function setArrows(open) {
   if (open === arrowsOpen) return;
   arrowsOpen = open;
+  // The arrows panel and the custom row both take the bar's second row, so
+  // one opening closes the other.
+  if (open && customOpen) setCustomPanel(false);
   $("keybar").classList.toggle("expanded", open);
   // The bar is a flex sibling of #term-host, so its new height takes rows away
   // from the terminal — xterm only learns that from a fit.
   refit(0);
+}
+
+// ------------------------------------------------------------
+// Custom rows (touch only)
+// ------------------------------------------------------------
+// The bolt key shows or hides the rows under the collapsed one, which stays as
+// it is but for the arrows key's cell, which shows ↑ instead. The first custom
+// row holds a slot under each word key, ← ↓ → under ⏎, ↑ and the folder, and
+// under the bolt a + that adds a row of slots (CUSTOM_ROWS_MAX in all); each
+// added row ends in a − that removes it. Rows and slots are per device
+// (cfg.customKeys, 02-debug-log.js). A slot in the alt column shows only when
+// that column exists, and keeps its content meanwhile. Transient like
+// arrowsOpen; the editor sheet is 52-custom-keys.js.
+let customOpen = false;
+
+function setCustomPanel(open) {
+  if (open === customOpen) return;
+  customOpen = open;
+  const bar = $("keybar");
+  if (open && arrowsOpen) { arrowsOpen = false; bar.classList.remove("expanded"); }
+  bar.classList.toggle("custom", open);
+  const k = bar.querySelector(".k-custom");
+  if (k) {
+    k.classList.toggle("on", open);
+    k.setAttribute("aria-pressed", String(open));
+  }
+  if (open && !cfg.customKeysSeen) {
+    cfg.customKeysSeen = true;
+    if (k) k.classList.remove("new-dot");
+    toast("Tap a custom key to set it. Hold a key to change it.", 3200);
+  }
+  refit(0);
+}
+
+const CUSTOM_ROW1 = 5;          // slots in the first row, the alt column's included
+const CUSTOM_ROWN = 8;          // slots in an added row
+const CUSTOM_ROWS_MAX = 3;
+const CUSTOM_ALT_COL = 4;       // slot index that sits in the alt column
+const CUSTOM_PLACEHOLDER = "key";   // "custom" does not fit the narrowest slot
+const CUSTOM_LABEL_MAX = 5;     // founder rule: no longer than "shift"
+const CUSTOM_STEPS_MAX = 8;
+const CUSTOM_STEP_GAP = 100;    // ms between a sequence's key presses, a quick thumb's pace
+const CUSTOM_HOLD_MS = 500;
+const CUSTOM_HOLD_SLOP = 10;    // px a hold may drift before it is a pan
+
+// A slot is null, { label, steps: [{ k, ctrl, alt, shift }] } or
+// { label, text, enter }. `k` is one typed character or "esc", "tab", "enter".
+// Stored as a list of rows, the first CUSTOM_ROW1 slots long and the rest
+// CUSTOM_ROWN. Anything malformed in storage reads back as an empty slot.
+function customKeysClean(v) {
+  const rows = Array.isArray(v) && v.length ? v.slice(0, CUSTOM_ROWS_MAX) : [[]];
+  return rows.map((row, r) => {
+    const out = [];
+    for (let i = 0; i < (r ? CUSTOM_ROWN : CUSTOM_ROW1); i++) out.push(customSlotClean(Array.isArray(row) ? row[i] : null));
+    return out;
+  });
+}
+
+function customSlotClean(s) {
+  if (!s || typeof s !== "object") return null;
+  const label = String(s.label || "").slice(0, CUSTOM_LABEL_MAX);
+  if (!label) return null;
+  if (typeof s.text === "string" && s.text) return { label, text: s.text, enter: !!s.enter };
+  if (!Array.isArray(s.steps)) return null;
+  const steps = s.steps.filter(customStepValid).slice(0, CUSTOM_STEPS_MAX)
+    .map(t => ({ k: t.k, ctrl: !!t.ctrl, alt: !!t.alt, shift: !!t.shift }));
+  return steps.length ? { label, steps } : null;
+}
+
+function customStepValid(t) {
+  if (!t || typeof t.k !== "string") return false;
+  return t.k === "esc" || t.k === "tab" || t.k === "enter" || [...t.k].length === 1;
+}
+
+// One step's bytes, by the rules the bar's own keys follow: seqWithMods() for
+// esc, tab and enter (shift+tab is backtab, shift+enter a bare line feed), and
+// the typed-character hook in 19-voice-capture.js for a character (ctrl maps
+// @..._ onto C0, shift upper-cases, alt is an ESC prefix on the result).
+function customStepBytes(t) {
+  let seq;
+  if (t.k === "esc") seq = "\x1b";
+  else if (t.k === "tab") seq = t.shift ? "\x1b[Z" : "\t";
+  else if (t.k === "enter") seq = t.shift ? "\n" : "\r";
+  else if (t.ctrl) {
+    const c = t.k.toUpperCase().charCodeAt(0);
+    seq = (c >= 64 && c <= 95) ? String.fromCharCode(c & 0x1f) : t.k;
+  } else seq = t.shift ? t.k.toUpperCase() : t.k;
+  return (t.alt ? "\x1b" : "") + seq;
+}
+
+function customStepName(t) {
+  const k = t.k === "enter" ? "⏎" : t.k === " " ? "space" : t.k;
+  return [t.ctrl && "ctrl", t.alt && "alt", t.shift && "shift", k].filter(Boolean).join("+");
+}
+
+// Every frame a slot sends goes through one queue, so a second tap made while
+// a sequence is still going out waits its turn instead of interleaving.
+const customQueue = [];
+let customTimer = null;
+function customPump() {
+  customTimer = null;
+  const job = customQueue.shift();
+  if (!job) return;
+  job();
+  if (customQueue.length) customTimer = setTimeout(customPump, CUSTOM_STEP_GAP);
+}
+
+// A slot is complete in itself: an armed modifier is released, not applied.
+function customKeySend(slot) {
+  releaseMods();
+  if (slot.text) {
+    // composeSend()'s way: one paste, then Enter as its own frame.
+    customQueue.push(() => {
+      if (!term) return;
+      term.paste(slot.text);
+      if (slot.enter) send("\r");
+    });
+  } else {
+    customQueue.push(...slot.steps.map(t => () => send(customStepBytes(t))));
+  }
+  if (!customTimer) customPump();
+}
+
+// Tap sends (or, on an empty slot, opens the editor); a hold opens the editor
+// and sends nothing. Focus stays put on every press, as on the bar's other keys.
+function customSlotButton(r, j, s, col) {
+  // An empty slot shows a dim placeholder word, never stored as a label.
+  const b = el("button", { type: "button", class: "k-slot custom-only" }, s ? s.label : CUSTOM_PLACEHOLDER);
+  b.dataset.slot = r + "." + j;
+  b.classList.toggle("empty", !s);
+  b.setAttribute("aria-label", s ? s.label + ", hold to change" : "Empty custom key, tap to set");
+  b.style.gridColumn = String(col);
+  b.style.gridRow = String(r + 2);
+  let timer = null, held = false, x0 = 0, y0 = 0;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  b.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    cancel();
+    held = false; x0 = e.clientX; y0 = e.clientY;
+    timer = setTimeout(() => { timer = null; held = true; openCustomKeyEditor(r, j); }, CUSTOM_HOLD_MS);
+  });
+  b.addEventListener("pointermove", (e) => {
+    if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > CUSTOM_HOLD_SLOP) cancel();
+  });
+  b.addEventListener("pointerup", cancel);
+  b.addEventListener("pointercancel", cancel);
+  // The click the browser makes from a long touch would land on whatever is
+  // under the finger by then, which is the sheet that just opened.
+  b.addEventListener("touchend", (e) => { if (held) e.preventDefault(); });
+  b.addEventListener("mousedown", e => e.preventDefault());
+  b.addEventListener("contextmenu", e => e.preventDefault());
+  b.addEventListener("click", () => {
+    if (held) { held = false; return; }
+    if (s) customKeySend(s); else openCustomKeyEditor(r, j);
+  });
+  return b;
+}
+
+// The + under the bolt and the − closing each added row. Focus stays put.
+function customRowKey(label, aria, col, row, onTap) {
+  const b = el("button", { type: "button", class: "narrow k-row custom-only", "aria-label": aria }, label);
+  b.style.gridColumn = String(col);
+  b.style.gridRow = String(row);
+  b.addEventListener("pointerdown", e => e.preventDefault());
+  b.addEventListener("mousedown", e => e.preventDefault());
+  b.addEventListener("click", onTap);
+  return b;
+}
+
+function customAddRow() {
+  const rows = cfg.customKeys;
+  if (rows.length >= CUSTOM_ROWS_MAX) return;
+  rows.push([]);
+  cfg.customKeys = rows;
+  buildCustomSlots($("keybar"));
+  refit(0);
+}
+
+function customRemoveRow(r) {
+  const n = cfg.customKeys[r].filter(Boolean).length;
+  const drop = () => {
+    const rows = cfg.customKeys;
+    rows.splice(r, 1);
+    cfg.customKeys = rows;
+    buildCustomSlots($("keybar"));
+    refit(0);
+  };
+  if (!n) { drop(); return; }
+  appConfirm("Its keys are deleted from this device.", { title: "Remove this row and its " + n + (n === 1 ? " key?" : " keys?"),
+                   confirmLabel: "Remove" })
+    .then(yes => { if (yes) drop(); });
+}
+
+// (Re)builds every custom row from storage: from buildKeybar() and after each
+// edit, add or remove. Positions are pinned here because they depend on
+// whether the alt column exists; the bar's own keys are placed in styles.css.
+function buildCustomSlots(bar) {
+  for (const b of bar.querySelectorAll(".k-slot, .k-row")) b.remove();
+  const alt = cfg.altKeyOn;
+  const last = alt ? 9 : 8;
+  const rows = cfg.customKeys;
+  rows.forEach((row, r) => {
+    row.forEach((s, j) => {
+      if (!alt && j === CUSTOM_ALT_COL) return;
+      const col = alt || j < CUSTOM_ALT_COL ? j + 1 : j;
+      bar.appendChild(customSlotButton(r, j, s, col));
+    });
+    if (r) bar.appendChild(customRowKey("−", "Remove this row", last, r + 2, () => customRemoveRow(r)));
+  });
+  const add = customRowKey("+", "Add a row of keys", last, 2, customAddRow);
+  const full = rows.length >= CUSTOM_ROWS_MAX;
+  add.classList.toggle("off", full);
+  add.setAttribute("aria-disabled", String(full));
+  bar.appendChild(add);
 }
 
 // Transient like arrowsOpen, and for the same reason: dictating is a per-task

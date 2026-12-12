@@ -1762,6 +1762,9 @@ function buildKeybar() {
   // The mic key's own grid column, which the expanded layout has to close up
   // when the key is not built — see the .no-compose rule in styles.css.
   bar.classList.toggle("no-compose", touchOnly());
+  // Touch only: the bolt key and its custom rows, for which the collapsed row
+  // gives up backspace (it stays in the arrows panel).
+  bar.classList.toggle("has-custom", touchOnly());
   // modButtons is about to be rebuilt from scratch, and turning Alt off can
   // drop its button while it is still armed — nothing would be left to tap to
   // release it, so every one-shot modifier is cleared rather than left stuck.
@@ -1773,6 +1776,7 @@ function buildKeybar() {
     // is flex and closes up for free, and the expanded grid is told by the class
     // above rather than by a renumbering, since only this column is affected.
     if (k.compose && touchOnly()) continue;
+    if (k.customs && !touchOnly()) continue;
     const b = el("button", { type: "button" }, k.icon ? svgIcon(k.icon) : k.label);
     if (k.narrow) b.classList.add("narrow");
     if (k.aria) b.setAttribute("aria-label", k.aria);
@@ -1795,6 +1799,11 @@ function buildKeybar() {
     // reaching into that binding's dead zone throws before the rest of the
     // script has been initialised.
     if (k.browser) b.classList.toggle("show", !$("btn-browser").hidden);
+    if (k.customs) {
+      b.classList.toggle("new-dot", !cfg.customKeysSeen);
+      b.classList.toggle("on", customOpen);
+      b.setAttribute("aria-pressed", String(customOpen));
+    }
     if (k.mod) modButtons[k.mod] = b;
     // Every key but the focusing ones must leave focus exactly where it is:
     // stealing it would drop the soft keyboard, and handing it back would raise
@@ -1905,11 +1914,13 @@ function buildKeybar() {
       if (k.report) { openReport(); return; }
       if (k.arrows) { setArrows(true); return; }
       if (k.collapse) { setArrows(false); return; }
+      if (k.customs) { setCustomPanel(!customOpen); return; }
       if (k.mod) { setMod(k.mod, !mods[k.mod]); return; }
       sendKey(k.seq);
     });
     bar.appendChild(b);
   }
+  if (touchOnly()) buildCustomSlots(bar);
 }
 buildKeybar();
 

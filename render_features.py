@@ -22,7 +22,7 @@ ORDER = [
     "sessions.multi-device", "sessions.scrollback-search", "sessions.row-title", "sessions.rename-alias",
     "sessions.kill", "sessions.new-shortcut", "sessions.jump-shortcut", "sessions.pane-memory",
     "dictation.learned", "terminal.shift-enter", "dictation.dictate", "dictation.resolver", "compose.composer",
-    "keys.key-bar", "keys.swipe-alternates", "paste.image", "paste.attach-file", "paste.desktop-files",
+    "keys.key-bar", "keys.swipe-alternates", "keys.custom-keys", "paste.image", "paste.attach-file", "paste.desktop-files",
     "compose.paste-routing",
     "panes.side-column", "panes.two-stacked", "files.editor", "git.pane", "files.markdown", "files.thumbnails",
     "files.branch-browse", "git.block-actions", "links.paths", "files.drag-move", "files.media-viewer",

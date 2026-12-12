@@ -703,6 +703,22 @@ const cfg = {
     if (v) localStorage.setItem("pockettui_alt_on", "1");
     else localStorage.removeItem("pockettui_alt_on");
   },
+  // The phone's custom key-bar rows, one row of empty slots until the user
+  // fills them or adds rows. Cleaned on every read (customKeysClean,
+  // 17-key-bar.js).
+  get customKeys() {
+    let v = null;
+    try { v = JSON.parse(localStorage.getItem("pockettui_custom_keys")); } catch (e) {}
+    return customKeysClean(v);
+  },
+  set customKeys(v) { localStorage.setItem("pockettui_custom_keys", JSON.stringify(customKeysClean(v))); },
+  // Whether the custom keys panel has been opened on this device: until then
+  // the bolt key wears a dot.
+  get customKeysSeen() { return localStorage.getItem("pockettui_custom_keys_seen") === "1"; },
+  set customKeysSeen(v) {
+    if (v) localStorage.setItem("pockettui_custom_keys_seen", "1");
+    else localStorage.removeItem("pockettui_custom_keys_seen");
+  },
   // Whether the wide layout's session list is put away for the room. Off by
   // default; the pre-paint script reads the same key (boot-theme.js).
   get railHidden() { return localStorage.getItem("pockettui_rail_hidden") === "1"; },
