@@ -1801,6 +1801,7 @@ function buildKeybar() {
     if (k.browser) b.classList.toggle("show", !$("btn-browser").hidden);
     if (k.customs) {
       b.classList.toggle("new-dot", !cfg.customKeysSeen);
+      b.classList.toggle("announce", !!$("ck-callout"));
       b.classList.toggle("on", customOpen);
       b.setAttribute("aria-pressed", String(customOpen));
     }

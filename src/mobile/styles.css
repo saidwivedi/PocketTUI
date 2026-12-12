@@ -1849,6 +1849,43 @@ html.term-open, body.term-open {
 }
 /* Until the panel has been opened once on this device. */
 .k-custom { position: relative; }
+/* The once-per-device callout (52-custom-keys.js): the bolt ringed in the
+   accent, breathing unless motion is reduced, and a toast-like bubble whose
+   tail points down at it. Inset ring, so the bar's overflow cannot clip it. */
+.keybar button.k-custom.announce {
+  border-color: var(--umber);
+  box-shadow: inset 0 0 0 1px var(--umber);
+  color: var(--umber);
+  animation: ck-announce 1.6s ease-in-out infinite;
+}
+@keyframes ck-announce {
+  50% { background: var(--umber-soft); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .keybar button.k-custom.announce { animation: none; }
+}
+#ck-callout {
+  position: absolute; right: 8px;
+  z-index: 20;
+  display: block;
+  max-width: calc(100% - 16px);
+  padding: 9px 13px;
+  border: none; border-radius: 12px;
+  background: var(--ink); color: var(--paper);
+  font-family: var(--sans); font-size: 13px; font-weight: 500; letter-spacing: 0.01em;
+  text-align: left; white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(20, 16, 10, 0.22);
+  cursor: pointer;
+}
+#ck-callout svg { width: 13px; height: 13px; vertical-align: -2px; }
+#ck-callout::after {
+  content: "";
+  position: absolute; bottom: -5px; right: var(--tail-r, 14px);
+  width: 12px; height: 12px;
+  background: var(--ink);
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
 .k-custom.new-dot::after {
   content: "";
   position: absolute;

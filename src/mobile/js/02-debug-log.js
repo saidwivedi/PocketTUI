@@ -719,6 +719,12 @@ const cfg = {
     if (v) localStorage.setItem("pockettui_custom_keys_seen", "1");
     else localStorage.removeItem("pockettui_custom_keys_seen");
   },
+  // Whether the once-per-device callout pointing at the bolt key has been shown.
+  get customKeysAnnounced() { return localStorage.getItem("pockettui_custom_keys_announced") === "1"; },
+  set customKeysAnnounced(v) {
+    if (v) localStorage.setItem("pockettui_custom_keys_announced", "1");
+    else localStorage.removeItem("pockettui_custom_keys_announced");
+  },
   // Whether the wide layout's session list is put away for the room. Off by
   // default; the pre-paint script reads the same key (boot-theme.js).
   get railHidden() { return localStorage.getItem("pockettui_rail_hidden") === "1"; },

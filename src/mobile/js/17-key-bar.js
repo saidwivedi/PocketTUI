@@ -119,6 +119,7 @@ function setCustomPanel(open) {
     k.classList.toggle("on", open);
     k.setAttribute("aria-pressed", String(open));
   }
+  if (open) ckCalloutEnd();
   if (open && !cfg.customKeysSeen) {
     cfg.customKeysSeen = true;
     if (k) k.classList.remove("new-dot");

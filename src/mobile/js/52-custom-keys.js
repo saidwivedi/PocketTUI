@@ -244,3 +244,48 @@ $("btn-ck-pick").addEventListener("click", () => {
 $("btn-ck-pick-cancel").addEventListener("click", () => ckShowPick(false));
 $("btn-ck-save").addEventListener("click", ckSave);
 $("btn-ck-clear").addEventListener("click", () => ckStore(null));
+
+// Once per device, the first time the terminal and its key bar are on screen
+// for someone who has never opened the custom row: the bolt is ringed and a
+// bubble over the terminal's bottom-right corner points down at it. Ends on
+// the bolt (setCustomPanel), on the bubble, or after CK_CALLOUT_MS. It waits
+// out an open sheet, and the wide layout has no bolt.
+const CK_CALLOUT_MS = 10000;
+function ckCalloutMaybe() {
+  if (cfg.customKeysSeen || cfg.customKeysAnnounced || $("ck-callout")) return;
+  if (!touchOnly() || isWideLayout()) return;
+  const scr = $("screen-term");
+  if (!scr.classList.contains("active") || $("sheet-scrim").classList.contains("show")) return;
+  const bolt = $("keybar").querySelector(".k-custom");
+  if (!bolt || !bolt.offsetWidth) return;
+  cfg.customKeysAnnounced = true;
+  const c = el("button", { type: "button", id: "ck-callout", "aria-label": "New: custom keys. Tap the bolt key to add your own." });
+  c.innerHTML = 'New: custom keys. Tap <svg aria-hidden="true"><use href="#i-bolt"/></svg> to add your own.';
+  c.addEventListener("click", ckCalloutEnd);
+  scr.appendChild(c);
+  bolt.classList.add("announce");
+  ckCalloutPlace();
+  c._timer = setTimeout(ckCalloutEnd, CK_CALLOUT_MS);
+}
+// Sits on the bottom edge of the terminal area, so it rides above whatever is
+// between the terminal and the key bar (the composer strip, or the bar itself)
+// as the keyboard moves them; the tail is over the bolt's centre.
+function ckCalloutPlace() {
+  const c = $("ck-callout"), bolt = $("keybar").querySelector(".k-custom");
+  if (!c || !bolt) return;
+  const s = $("screen-term").getBoundingClientRect();
+  const h = $("term-host").getBoundingClientRect(), b = bolt.getBoundingClientRect();
+  c.style.bottom = (s.bottom - h.bottom + 10) + "px";
+  c.style.setProperty("--tail-r", Math.max(8, s.right - 8 - (b.left + b.width / 2) - 6) + "px");
+}
+function ckCalloutEnd() {
+  const c = $("ck-callout");
+  if (!c) return;
+  clearTimeout(c._timer);
+  c.remove();
+  for (const b of document.querySelectorAll(".k-custom.announce")) b.classList.remove("announce");
+}
+new MutationObserver(ckCalloutMaybe).observe($("screen-term"), { attributes: true, attributeFilter: ["class"] });
+new MutationObserver(ckCalloutMaybe).observe($("sheet-scrim"), { attributes: true, attributeFilter: ["class"] });
+if (typeof ResizeObserver !== "undefined") new ResizeObserver(ckCalloutPlace).observe($("term-host"));
+ckCalloutMaybe();
