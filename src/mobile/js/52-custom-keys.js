@@ -5,21 +5,55 @@
 // (customSlotButton, 17-key-bar.js). One slot at a time, addressed by row and
 // index; nothing is stored until Save or Clear.
 
-// The Claude Code chords the action list offers: full name, steps, the label
-// a pick fills in. Background is ctrl+b twice because tmux, whose prefix is
+// The action list, one heading per tool. A row is { name, label } plus either
+// steps (filling the well) or text and enter (filling the text field); what it
+// sends is shown at the right. ctrl+b goes twice because tmux, whose prefix is
 // ctrl+b, takes the first and passes the second through.
-const CK_ACTIONS = [
-  ["Send now", [{ k: "x", ctrl: true }, { k: "s", ctrl: true }], "Send"],
-  ["Background", [{ k: "b", ctrl: true }, { k: "b", ctrl: true }], "Bkgd"],
-  ["Mode", [{ k: "tab", shift: true }], "Mode"],
-  ["Transcript", [{ k: "o", ctrl: true }], "Trans"],
-  ["Tasks", [{ k: "t", ctrl: true }], "Tasks"],
-  ["Rewind", [{ k: "esc" }, { k: "esc" }], "Rwnd"],
-  ["Model", [{ k: "p", alt: true }], "Model"],
-  ["Thinking", [{ k: "t", alt: true }], "Think"],
-  ["Stash draft", [{ k: "s", ctrl: true }], "Stash"],
-  ["Stop agents", [{ k: "x", ctrl: true }, { k: "k", ctrl: true }], "Stop"],
-  ["External editor", [{ k: "g", ctrl: true }], "Edit"],
+const ckStep = (k, m) => ({ k, ...m });
+const ckText = (name, text, label) => ({ name, label, text, enter: true });
+const CK_SECTIONS = [
+  { title: "Claude Code", rows: [
+    { name: "Send now", label: "Send now", steps: [ckStep("x", { ctrl: true }), ckStep("s", { ctrl: true })] },
+    { name: "Background", label: "Bg task", steps: [ckStep("b", { ctrl: true }), ckStep("b", { ctrl: true })] },
+    { name: "Mode", label: "Mode", steps: [ckStep("tab", { shift: true })] },
+    { name: "Transcript", label: "Log", steps: [ckStep("o", { ctrl: true })] },
+    { name: "Tasks", label: "Tasks", steps: [ckStep("t", { ctrl: true })] },
+    { name: "Rewind", label: "Rewind", steps: [ckStep("esc"), ckStep("esc")] },
+    { name: "Model", label: "Model", steps: [ckStep("p", { alt: true })] },
+    { name: "Thinking", label: "Think", steps: [ckStep("t", { alt: true })] },
+    { name: "Stash draft", label: "Stash", steps: [ckStep("s", { ctrl: true })] },
+    { name: "Stop agents", label: "Stop", steps: [ckStep("x", { ctrl: true }), ckStep("k", { ctrl: true })] },
+    { name: "External editor", label: "Editor", steps: [ckStep("g", { ctrl: true })] },
+    ckText("Compact", "/compact", "Compact"),
+    ckText("Clear", "/clear", "Clear"),
+  ] },
+  { title: "Codex", rows: [
+    { name: "Edit previous", label: "Edit prev", steps: [ckStep("esc"), ckStep("esc")] },
+    { name: "Mode", label: "Mode", steps: [ckStep("tab", { shift: true })] },
+    { name: "Transcript", label: "Log", steps: [ckStep("t", { ctrl: true })] },
+    { name: "External editor", label: "Editor", steps: [ckStep("g", { ctrl: true })] },
+    { name: "Copy last reply", label: "Copy", steps: [ckStep("o", { ctrl: true })] },
+    { name: "More reasoning", label: "Effort+", steps: [ckStep(".", { alt: true })] },
+    { name: "Less reasoning", label: "Effort-", steps: [ckStep(",", { alt: true })] },
+    ckText("Compact", "/compact", "Compact"),
+    ckText("New chat", "/new", "New"),
+    ckText("Status", "/status", "Status"),
+    ckText("Diff", "/diff", "Diff"),
+    ckText("Review", "/review", "Review"),
+  ] },
+  { title: "Gemini", rows: [
+    { name: "Rewind", label: "Rewind", steps: [ckStep("esc"), ckStep("esc")] },
+    { name: "Mode", label: "Mode", steps: [ckStep("tab", { shift: true })] },
+    { name: "YOLO", label: "YOLO", steps: [ckStep("y", { ctrl: true })] },
+    { name: "Todos", label: "Todos", steps: [ckStep("t", { ctrl: true })] },
+    { name: "External editor", label: "Editor", steps: [ckStep("g", { ctrl: true })] },
+    { name: "Background shell", label: "Shell", steps: [ckStep("b", { ctrl: true }), ckStep("b", { ctrl: true })] },
+    { name: "Expand output", label: "Expand", steps: [ckStep("o", { ctrl: true })] },
+    ckText("Compress", "/compress", "Compress"),
+    ckText("Clear", "/clear", "Clear"),
+    ckText("Stats", "/stats", "Stats"),
+    ckText("Model", "/model", "Model"),
+  ] },
 ];
 
 let ckRow = 0, ckIdx = 0;
@@ -30,6 +64,7 @@ function ckPickOpen() { return !$("ck-pick").hidden; }
 function ckShowPick(on) {
   $("ck-form").hidden = on;
   $("ck-pick").hidden = !on;
+  $("sheet-custom-key").classList.toggle("picking", on);
 }
 
 function ckSetMods(m) {
@@ -51,12 +86,13 @@ function ckAddStep(k) {
   ckSteps.push({ k, ctrl: ckMods.ctrl, alt: ckMods.alt, shift: ckMods.shift });
   ckSetMods({});
   ckRenderSteps();
+  ckSetText("");
 }
 
-function ckSetTextMode(on) {
-  $("ck-text-toggle").checked = on;
-  $("ck-keys-block").hidden = on;
-  $("ck-text-block").hidden = !on;
+// A slot is keys or text, never both: filling one empties the other.
+function ckSetText(t) {
+  $("ck-text").value = t;
+  $("ck-enter-row").hidden = !t;
 }
 
 function openCustomKeyEditor(r, j) {
@@ -64,29 +100,22 @@ function openCustomKeyEditor(r, j) {
   const s = cfg.customKeys[r][j];
   $("ck-label").value = s ? s.label : "";
   ckSteps = s && s.steps ? s.steps.map(t => ({ ...t })) : [];
-  $("ck-text").value = s && s.text ? s.text : "";
+  ckSetText(s && s.text ? s.text : "");
   $("ck-enter-toggle").checked = s && s.text ? s.enter : true;
-  ckSetTextMode(!!(s && s.text));
   ckSetMods({});
   ckRenderSteps();
   ckShowPick(false);
+  $("sheet-custom-key").scrollTop = 0;
   showSheet(true, "sheet-custom-key");
 }
 
 function ckSave() {
-  const label = $("ck-label").value.trim();
+  const label = $("ck-label").value.trim().slice(0, CUSTOM_LABEL_MAX);
   if (!label) { toast("Give the key a label"); return; }
-  if (label.length > CUSTOM_LABEL_MAX) { toast("Label: " + CUSTOM_LABEL_MAX + " characters at most"); return; }
-  let slot;
-  if ($("ck-text-toggle").checked) {
-    const text = $("ck-text").value;
-    if (!text) { toast("Type the text to send"); return; }
-    slot = { label, text, enter: $("ck-enter-toggle").checked };
-  } else {
-    if (!ckSteps.length) { toast("Add a key to send"); return; }
-    slot = { label, steps: ckSteps };
-  }
-  ckStore(slot);
+  const text = $("ck-text").value;
+  if (ckSteps.length) ckStore({ label, steps: ckSteps });
+  else if (text) ckStore({ label, text, enter: $("ck-enter-toggle").checked });
+  else toast("Add keys or type text to send");
 }
 
 function ckStore(slot) {
@@ -138,21 +167,76 @@ $("btn-ck-clear-steps").addEventListener("click", () => {
   ckSetMods({});
   ckRenderSteps();
 });
-$("ck-text-toggle").addEventListener("change", (e) => ckSetTextMode(e.target.checked));
+$("ck-text").addEventListener("input", () => {
+  const t = $("ck-text").value;
+  $("ck-enter-row").hidden = !t;
+  if (t && ckSteps.length) { ckSteps = []; ckSetMods({}); ckRenderSteps(); }
+  ckKeepInView();
+});
+$("ck-text").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); $("ck-text").blur(); }
+});
 
-for (const [name, steps, label] of CK_ACTIONS) {
-  const row = el("button", { type: "button", class: "list-row" },
-    el("span", {}, name), el("span", { class: "ck-chord" }, steps.map(customStepName).join(" ")));
-  row.addEventListener("click", () => {
-    $("ck-label").value = label;
-    ckSteps = steps.map(t => ({ k: t.k, ctrl: !!t.ctrl, alt: !!t.alt, shift: !!t.shift }));
-    ckSetTextMode(false);
-    ckSetMods({});
-    ckRenderSteps();
-    ckShowPick(false);
-  });
-  $("ck-actions").appendChild(row);
+function ckPickRow(row) {
+  $("ck-label").value = row.label;
+  if (row.steps) {
+    ckSteps = row.steps.map(t => ({ k: t.k, ctrl: !!t.ctrl, alt: !!t.alt, shift: !!t.shift }));
+    ckSetText("");
+  } else {
+    ckSteps = [];
+    ckSetText(row.text);
+    $("ck-enter-toggle").checked = row.enter;
+  }
+  ckSetMods({});
+  ckRenderSteps();
+  ckShowPick(false);
 }
+for (const sect of CK_SECTIONS) {
+  $("ck-actions").appendChild(el("h3", { class: "ck-sect" }, sect.title));
+  for (const row of sect.rows) {
+    const shown = row.steps ? row.steps.map(customStepName).join(" ") : row.text + (row.enter ? " ⏎" : "");
+    const b = el("button", { type: "button", class: "list-row" },
+      el("span", {}, row.name), el("span", { class: "ck-chord" }, shown));
+    b.addEventListener("click", () => ckPickRow(row));
+    $("ck-actions").appendChild(b);
+  }
+}
+$("ck-actions").appendChild(el("p", { class: "row-hint" }, "ctrl+b is sent twice because tmux takes the first."));
+
+// The soft keyboard lifts the sheet (its CSS reads --kb-inset); this scrolls
+// the focused field's group into what is left above it: the well with the
+// chip row, or the text field with its Enter after switch. On iOS the bar
+// above the keys covers the sheet's last 50px, so the group clears that too.
+function ckKeepInView() {
+  const sheet = $("sheet-custom-key");
+  const kb = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--kb-inset")) || 0;
+  const acc = kb > 0 && a2hsPlatform() === "ios";
+  sheet.classList.toggle("kb-acc", acc);
+  if (!sheet.classList.contains("show") || ckPickOpen()) return;
+  const a = document.activeElement;
+  const group = a === $("ck-type") ? [$("ck-sends-label"), $("ck-builder")]
+    : a === $("ck-text") ? [$("ck-text").previousElementSibling, $("ck-enter-row").hidden ? $("ck-text") : $("ck-enter-row")]
+    : a === $("ck-label") ? [$("ck-label").previousElementSibling, $("ck-label")]
+    : null;
+  if (!group || !kb) return;
+  const s = sheet.getBoundingClientRect();
+  const vv = window.visualViewport;
+  const visBottom = Math.min(s.bottom, vv ? vv.offsetTop + vv.height : window.innerHeight) - (acc ? 50 : 0) - 8;
+  const top = group[0].getBoundingClientRect().top;
+  const bottom = group[1].getBoundingClientRect().bottom;
+  let d = 0;
+  if (bottom > visBottom) d = bottom - visBottom;
+  if (top - d < s.top + 12) d = top - s.top - 12;
+  if (d) sheet.scrollTop += d;
+}
+// After 25-keyboard-geometry.js has published the inset for the same event.
+const ckKeepSoon = () => requestAnimationFrame(ckKeepInView);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", ckKeepSoon);
+  window.visualViewport.addEventListener("scroll", ckKeepSoon);
+}
+$("sheet-custom-key").addEventListener("focusin", () => { ckKeepSoon(); setTimeout(ckKeepInView, 350); });
+$("sheet-custom-key").addEventListener("focusout", () => setTimeout(ckKeepInView, 350));
 $("btn-ck-pick").addEventListener("click", () => {
   if (document.activeElement) document.activeElement.blur();
   ckShowPick(true);

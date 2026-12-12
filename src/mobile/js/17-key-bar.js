@@ -113,6 +113,7 @@ function setCustomPanel(open) {
   const bar = $("keybar");
   if (open && arrowsOpen) { arrowsOpen = false; bar.classList.remove("expanded"); }
   bar.classList.toggle("custom", open);
+  if (open) fitCustomLabels(bar);
   const k = bar.querySelector(".k-custom");
   if (k) {
     k.classList.toggle("on", open);
@@ -131,7 +132,7 @@ const CUSTOM_ROWN = 8;          // slots in an added row
 const CUSTOM_ROWS_MAX = 3;
 const CUSTOM_ALT_COL = 4;       // slot index that sits in the alt column
 const CUSTOM_PLACEHOLDER = "key";   // "custom" does not fit the narrowest slot
-const CUSTOM_LABEL_MAX = 5;     // founder rule: no longer than "shift"
+const CUSTOM_LABEL_MAX = 24;    // storage sanity cap; fitCustomLabels() makes any length fit
 const CUSTOM_STEPS_MAX = 8;
 const CUSTOM_STEP_GAP = 100;    // ms between a sequence's key presses, a quick thumb's pace
 const CUSTOM_HOLD_MS = 500;
@@ -219,7 +220,8 @@ function customKeySend(slot) {
 // and sends nothing. Focus stays put on every press, as on the bar's other keys.
 function customSlotButton(r, j, s, col) {
   // An empty slot shows a dim placeholder word, never stored as a label.
-  const b = el("button", { type: "button", class: "k-slot custom-only" }, s ? s.label : CUSTOM_PLACEHOLDER);
+  const b = el("button", { type: "button", class: "k-slot custom-only" },
+    el("span", { class: "k-lbl" }, s ? s.label : CUSTOM_PLACEHOLDER));
   b.dataset.slot = r + "." + j;
   b.classList.toggle("empty", !s);
   b.setAttribute("aria-label", s ? s.label + ", hold to change" : "Empty custom key, tap to set");
@@ -306,6 +308,46 @@ function buildCustomSlots(bar) {
   add.classList.toggle("off", full);
   add.setAttribute("aria-disabled", String(full));
   bar.appendChild(add);
+  fitCustomLabels(bar);
+}
+
+// A label of any length fits its slot at the slot's fixed height: one line at
+// the bar's size, else one line shrunk to CUSTOM_FIT_1, else two lines (at a
+// space when there is one) from 9px down to CUSTOM_FIT_2, else two lines clipped with
+// an ellipsis. Slots measure 0 wide while the panel is closed, so this runs
+// again when it opens and whenever the bar's width changes.
+const CUSTOM_FIT_1 = 8.5, CUSTOM_FIT_2 = 8;
+function fitCustomLabels(bar) {
+  for (const b of bar.querySelectorAll(".k-slot:not(.empty)")) {
+    const t = b.firstElementChild;
+    if (!t || !b.clientWidth) continue;
+    t.className = "k-lbl";
+    t.style.fontSize = "";
+    const base = parseFloat(getComputedStyle(b).fontSize);
+    const fits1 = () => t.scrollWidth <= t.clientWidth;
+    let done = false;
+    for (let f = base; f >= CUSTOM_FIT_1 - 0.01; f -= 0.5) {
+      t.style.fontSize = f + "px";
+      if (fits1()) { done = true; break; }
+    }
+    if (done) continue;
+    t.classList.add("two", /\s/.test(t.textContent) ? "words" : "chars");
+    const lh = () => parseFloat(getComputedStyle(t).lineHeight);
+    for (let f = 9; f >= CUSTOM_FIT_2 - 0.01; f -= 0.5) {
+      t.style.fontSize = f + "px";
+      if (fits1() && t.scrollHeight <= 2 * lh() + 1) { done = true; break; }
+    }
+    if (!done) t.classList.add("clip");
+  }
+}
+if (typeof ResizeObserver !== "undefined") {
+  let fitW = 0;
+  new ResizeObserver(() => {
+    const bar = $("keybar");
+    if (!customOpen || bar.clientWidth === fitW) return;
+    fitW = bar.clientWidth;
+    fitCustomLabels(bar);
+  }).observe($("keybar"));
 }
 
 // Transient like arrowsOpen, and for the same reason: dictating is a per-task

@@ -198,7 +198,11 @@ function applyViewport() {
   }
   // With the keyboard up there is no home-indicator gap to reserve.
   scr.style.setProperty("--kb-safe", up ? "0px" : "");
-  const inset = up ? occludedBottom(vv) : 0;
+  // A field in a sheet over the terminal raises a keyboard that keyboardUp()
+  // does not count (it is neither xterm's nor the composer's), and the screen
+  // stays unpinned for it, but the sheet still has to clear it.
+  const sheetField = !up && typingFocus() && !keyboardUp();
+  const inset = up || sheetField ? occludedBottom(vv) : 0;
   setKbInset(inset);
   // Transitions only: this runs on every viewport event, and a line per event
   // would bury everything else in the panel within seconds.

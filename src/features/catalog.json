@@ -348,7 +348,7 @@
   "id": "keys.custom-keys",
   "group": "Type and talk from a phone",
   "title": "Your own keys on the key bar",
-  "outcome": "The bolt key opens a row of keys you set yourself: a key sequence such as ctrl+x ctrl+s, or text such as /compact, with a short label. Add up to two more rows, and pick common Claude Code actions from a list.",
+  "outcome": "The bolt key opens a row of keys you set yourself: a key sequence such as ctrl+x ctrl+s, or text such as /compact, with a label. Add up to two more rows, and pick common Claude Code, Codex and Gemini actions from a list.",
   "where": "Bolt key at the end of the key bar; tap an empty key to set it, hold a key to change it",
   "surface": "phone",
   "gates": [],
@@ -356,9 +356,9 @@
   "hidden": 3,
   "agent": null,
   "sources": [
-   "src/mobile/js/17-key-bar.js:97-307",
-   "src/mobile/js/52-custom-keys.js:1-162",
-   "src/mobile/index.src.html:1813-1871"
+   "src/mobile/js/17-key-bar.js:97-351",
+   "src/mobile/js/52-custom-keys.js:1-246",
+   "src/mobile/index.src.html:1813-1864"
   ],
   "shot": null,
   "show": true

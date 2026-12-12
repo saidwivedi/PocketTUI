@@ -1816,6 +1816,19 @@ html.term-open, body.term-open {
 .keybar.custom.no-alt > .k-down   { grid-column: 6; }
 .keybar.custom.no-alt > .k-right  { grid-column: 7; }
 .keybar .k-slot { padding: 0 1px; white-space: nowrap; overflow: hidden; }
+/* The label's box is the slot's inner width, so fitCustomLabels() (17-key-bar.js)
+   can read overflow off it: .two lets it wrap onto a second line, at spaces for
+   .words and anywhere for .chars; .clip ends the second line in an ellipsis. */
+.keybar .k-slot .k-lbl {
+  flex: 1 1 0; min-width: 0;
+  overflow: hidden; white-space: nowrap; text-align: center;
+  line-height: 1.15;
+}
+.keybar .k-slot .k-lbl.two { white-space: normal; }
+.keybar .k-slot .k-lbl.chars, .keybar .k-slot .k-lbl.clip { overflow-wrap: anywhere; }
+.keybar .k-slot .k-lbl.clip {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
 /* An empty slot is a dashed box with a placeholder word in the composer
    placeholder's colour. "key" because "custom" does not fit the narrowest slot
    (an added row with alt on at 360px, ~31px inside) even at 9px. */
@@ -2607,6 +2620,21 @@ html.term-open, body.term-open {
    in a field-like well, with a transparent field after them that takes the
    typed character, and a row of chips that arm a modifier or add a key. */
 .sheet .ck-gap { margin-top: 16px; }
+/* Lifted onto the soft keyboard and capped to what is left above it, so the
+   form scrolls inside (--kb-inset, 25-keyboard-geometry.js). On iOS the bar
+   above the keys overlaps the sheet's foot, hence the extra pad there. */
+#sheet-custom-key {
+  bottom: var(--kb-inset, 0px);
+  max-height: min(88vh, calc(100% - var(--kb-inset, 0px) - 12px));
+}
+#sheet-custom-key.kb-acc { padding-bottom: calc(22px + 50px); }
+.ck-or {
+  display: flex; align-items: center; gap: 10px;
+  margin: 16px 0 0;
+  font-size: 12px; color: var(--whisper);
+}
+.ck-or::before, .ck-or::after { content: ""; flex: 1 1 0; border-top: 1px solid var(--hair); }
+#ck-enter-row[hidden] { display: none; }
 .ck-sends {
   display: flex; align-items: center; gap: 6px;
   background: var(--paper-rec); border: 1px solid var(--hair); border-radius: 12px;
@@ -2649,6 +2677,18 @@ html.term-open, body.term-open {
   background: none; border: none; border-bottom: 1px solid var(--hair); border-radius: 0; cursor: pointer;
 }
 .ck-actions .list-row:last-child { border-bottom: none; }
+.sheet .ck-sect {
+  margin: 14px 0 0;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--tertiary);
+}
+.sheet .ck-sect:first-child { margin-top: 0; }
+/* The list scrolls between the title and Cancel rather than moving them. */
+#sheet-custom-key.picking { display: flex; flex-direction: column; overflow: hidden; }
+#ck-pick { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+#ck-pick[hidden] { display: none; }
+#ck-pick > :not(.ck-actions) { flex-shrink: 0; }
+.ck-actions { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .ck-actions .list-row:active { background: var(--umber-tint); }
 .ck-actions .ck-chord { font-family: var(--mono); font-size: 12px; color: var(--tertiary); white-space: nowrap; }
 
