@@ -49,11 +49,17 @@ def test_catalog_parses_with_unique_ids():
 
 def test_major_flag_and_since():
     # The What's new tab lists the major records under the release that brought
-    # them; "earlier" is everything from before releases were numbered 0.9.N.
+    # them, each as its one plain sentence (`news`); "earlier" is everything from
+    # before releases were numbered 0.9.N.
     for r in catalog():
         assert isinstance(r.get("major"), bool), r["id"]
-        if r["major"] and "since" in r:
+        if not r["major"]:
+            continue
+        if "since" in r:
             assert re.fullmatch(r"0\.9\.\d+|earlier", r["since"]), (r["id"], r["since"])
+        news = r.get("news", "")
+        assert news.endswith(".") and news.count(". ") == 0 and "?" not in news, (r["id"], news)
+        assert len(news.split()) <= 20, (r["id"], news)
 
 
 def test_every_capability_is_in_the_catalog():
@@ -118,12 +124,15 @@ def test_render_writes_page_and_markdown(tmp_path):
     listed = md[everything:md.index("## What your agent gains")]
     for r in catalog():
         assert "- **%s** — " % r["title"] in listed, r["id"]
-    # Third tab: the release history of the headline features.
-    assert 'data-tab="new"' in page and "What&rsquo;s new" in page
+    # First tab, and the one the page opens on: the release history of the
+    # headline features, one sentence each.
+    assert 'data-tab="new" aria-controls="p-new" aria-selected="true">What&rsquo;s new' in page
+    assert page.index('data-tab="new"') < page.index('data-tab="you"') < page.index('data-tab="agent"')
+    assert 'id="p-new" role="tabpanel">' in page and 'id="p-you" role="tabpanel" hidden>' in page
     new = page[page.index('id="p-new"'):page.index("<footer>")]
     r = next(r for r in catalog() if r["id"] == "sessions.restore")
     block = new[new.index('<span class="ver">v%s</span>' % r["since"]):]
-    assert block.index(r["title"]) < block.index("</section>")
+    assert block.index(r["news"]) < block.index("</section>")
     ref = agent[agent.index("Full reference"):]
     assert ref.index("Everything PocketTUI can do") < ref.index("How to work with PocketTUI")
     assert len(re.findall(r'<li data-s="', ref)) == len(catalog())

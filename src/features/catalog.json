@@ -110,7 +110,8 @@
   "shot": "new-session-folder",
   "show": true,
   "major": true,
-  "since": "0.9.346"
+  "since": "0.9.346",
+  "news": "A new session can start in a folder you pick, with Claude Code or Codex already running."
  },
  {
   "id": "sessions.new-shortcut",
@@ -196,7 +197,8 @@
   "shot": null,
   "show": false,
   "major": true,
-  "since": "0.9.198"
+  "since": "0.9.198",
+  "news": "You can drag sessions into your own order, and every device shows the same order."
  },
  {
   "id": "sessions.hide-list",
@@ -234,7 +236,8 @@
   "shot": "restore",
   "show": true,
   "major": true,
-  "since": "0.9.311"
+  "since": "0.9.311",
+  "news": "After the computer restarts, the app offers to bring back the sessions that were open."
  },
  {
   "id": "sessions.kill",
@@ -282,7 +285,8 @@
   "shot": "rail-states",
   "show": true,
   "major": true,
-  "since": "earlier"
+  "since": "earlier",
+  "news": "A phone, tablet and laptop can use the same session at the same time."
  },
  {
   "id": "sessions.reconnect",
@@ -346,7 +350,8 @@
   "shot": "search",
   "show": true,
   "major": true,
-  "since": "0.9.43"
+  "since": "0.9.43",
+  "news": "You can search a session's whole terminal history."
  },
  {
   "id": "keys.key-bar",
@@ -365,7 +370,8 @@
   "shot": null,
   "show": true,
   "major": true,
-  "since": "earlier"
+  "since": "earlier",
+  "news": "The phone has a key bar with Esc, Tab, Ctrl and arrow keys."
  },
  {
   "id": "keys.swipe-alternates",
@@ -404,7 +410,8 @@
   "shot": "custom-keys",
   "show": true,
   "major": true,
-  "since": "0.9.350"
+  "since": "0.9.350",
+  "news": "The phone key bar has a row of keys you set yourself, each sending a key sequence or a command."
  },
  {
   "id": "compose.composer",
@@ -427,7 +434,8 @@
   "shot": null,
   "show": true,
   "major": true,
-  "since": "0.9.85"
+  "since": "0.9.85",
+  "news": "The phone has a message box where you write or dictate a message before sending it to the terminal."
  },
  {
   "id": "compose.paste-routing",
@@ -470,7 +478,8 @@
   "shot": null,
   "show": true,
   "major": true,
-  "since": "earlier"
+  "since": "earlier",
+  "news": "You can paste an image, and its path is typed in for the agent to read."
  },
  {
   "id": "paste.attach-file",
@@ -494,7 +503,8 @@
   "shot": null,
   "show": true,
   "major": true,
-  "since": "0.9.85"
+  "since": "0.9.85",
+  "news": "You can attach any file from the phone, and its path is added to your message."
  },
  {
   "id": "paste.desktop-files",
@@ -747,7 +757,8 @@
   "shot": null,
   "show": true,
   "major": true,
-  "since": "earlier"
+  "since": "earlier",
+  "news": "You can dictate to the terminal, and the speech is transcribed on your own computer."
  },
  {
   "id": "dictation.resolver",
@@ -963,7 +974,8 @@
   "shot": "explorer",
   "show": true,
   "major": true,
-  "since": "earlier"
+  "since": "earlier",
+  "news": "A file browser shows the folders and files on your computer."
  },
  {
   "id": "links.paths",
@@ -988,7 +1000,8 @@
   "shot": "key-pill",
   "show": true,
   "major": true,
-  "since": "0.9.28"
+  "since": "0.9.28",
+  "news": "File paths printed in the terminal are links that open the file or folder."
  },
  {
   "id": "links.media-paths",
@@ -1055,7 +1068,8 @@
   "shot": "mesh-viewer",
   "show": true,
   "major": true,
-  "since": "0.9.251"
+  "since": "0.9.251",
+  "news": "Meshes and point clouds open in a 3D viewer you can turn and zoom."
  },
  {
   "id": "files.pdf",
@@ -1075,7 +1089,8 @@
   "shot": null,
   "show": true,
   "major": true,
-  "since": "0.9.128"
+  "since": "0.9.128",
+  "news": "PDFs open from the file browser and the terminal."
  },
  {
   "id": "files.follow-cwd",
@@ -1165,7 +1180,8 @@
   "shot": "explorer-grid",
   "show": true,
   "major": true,
-  "since": "0.9.112"
+  "since": "0.9.112",
+  "news": "The file grid shows thumbnails of images and videos."
  },
  {
   "id": "files.branch-browse",
@@ -1186,7 +1202,8 @@
   "shot": "explorer-branch",
   "show": true,
   "major": true,
-  "since": "0.9.56"
+  "since": "0.9.56",
+  "news": "You can read the files of another git branch without checking it out."
  },
  {
   "id": "files.path-bar",
@@ -1299,7 +1316,8 @@
   "shot": null,
   "show": false,
   "major": true,
-  "since": "0.9.105"
+  "since": "0.9.105",
+  "news": "You can drag files from your desktop into the file browser to upload them."
  },
  {
   "id": "files.folder-upload",
@@ -1322,7 +1340,8 @@
   "shot": "explorer-add",
   "show": false,
   "major": true,
-  "since": "0.9.196"
+  "since": "0.9.196",
+  "news": "You can upload a whole folder to the computer."
  },
  {
   "id": "files.drag-move",
@@ -1380,7 +1399,8 @@
   "shot": "explorer-actions",
   "show": true,
   "major": true,
-  "since": "0.9.167"
+  "since": "0.9.167",
+  "news": "You can download a whole folder as one zip file."
  },
  {
   "id": "files.pull-refresh",
@@ -1457,7 +1477,8 @@
   "shot": "editor",
   "show": true,
   "major": true,
-  "since": "earlier"
+  "since": "earlier",
+  "news": "Text files open in an editor with syntax colours."
  },
  {
   "id": "files.save-conflict",
@@ -1499,7 +1520,8 @@
   "shot": "conflict",
   "show": false,
   "major": true,
-  "since": "0.9.333"
+  "since": "0.9.333",
+  "news": "The editor keeps unsaved text on the device and saves it once the computer is reachable again."
  },
  {
   "id": "files.wrap",
@@ -1542,7 +1564,8 @@
   "shot": "markdown",
   "show": true,
   "major": true,
-  "since": "earlier"
+  "since": "earlier",
+  "news": "Markdown files open as formatted pages."
  },
  {
   "id": "files.docked-views",
@@ -1580,7 +1603,8 @@
   "shot": "workspace",
   "show": true,
   "major": true,
-  "since": "0.9.251"
+  "since": "0.9.251",
+  "news": "The expanded file browser has a folder tree and opens files in tabs, like a code editor."
  },
  {
   "id": "files.git-badges",
@@ -1620,7 +1644,8 @@
   "shot": "commit-history",
   "show": true,
   "major": true,
-  "since": "0.9.300"
+  "since": "0.9.300",
+  "news": "The file browser shows the commit history of a branch and the files each commit changed."
  },
  {
   "id": "files.source-control",
@@ -1647,7 +1672,8 @@
   "shot": "source-control",
   "show": true,
   "major": true,
-  "since": "0.9.300"
+  "since": "0.9.300",
+  "news": "You can stage files and commit them from the file browser."
  },
  {
   "id": "files.workspace-inline-changes",
@@ -1687,7 +1713,8 @@
   "shot": null,
   "show": false,
   "major": true,
-  "since": "0.9.283"
+  "since": "0.9.283",
+  "news": "A .humancode brief opens as a readable outline of the code, and each line opens its source."
  },
  {
   "id": "git.pane",
@@ -1715,7 +1742,8 @@
   "shot": "diff",
   "show": true,
   "major": true,
-  "since": "0.9.26"
+  "since": "0.9.26",
+  "news": "A changes pane shows your uncommitted git changes beside the terminal."
  },
  {
   "id": "git.tracked-untracked",
@@ -1865,7 +1893,8 @@
   "shot": "explorer",
   "show": true,
   "major": true,
-  "since": "0.9.42"
+  "since": "0.9.42",
+  "news": "The file browser and the changes view can stay open beside the terminal."
  },
  {
   "id": "panes.two-stacked",
@@ -1884,7 +1913,8 @@
   "shot": "two-panes",
   "show": true,
   "major": true,
-  "since": "0.9.133"
+  "since": "0.9.133",
+  "news": "The side column can hold two panes at once, for example files above a browser."
  },
  {
   "id": "panes.same-type-twice",
@@ -2067,7 +2097,8 @@
   "shot": null,
   "show": true,
   "major": true,
-  "since": "0.9.104"
+  "since": "0.9.104",
+  "news": "Tapping a localhost link in the terminal opens that dev server on your phone."
  },
  {
   "id": "links.wide-to-pane",
@@ -2115,7 +2146,8 @@
   "shot": null,
   "show": true,
   "major": true,
-  "since": "0.9.2"
+  "since": "0.9.2",
+  "news": "HTML files open as real pages in a new tab."
  },
  {
   "id": "browser.open",
@@ -2139,7 +2171,8 @@
   "shot": "browser",
   "show": true,
   "major": true,
-  "since": "0.9.113"
+  "since": "0.9.113",
+  "news": "A browser pane opens pages only your computer can reach, such as dev servers and intranet sites."
  },
  {
   "id": "browser.stream",
@@ -2167,7 +2200,8 @@
   "shot": "browser",
   "show": true,
   "major": true,
-  "since": "0.9.152"
+  "since": "0.9.152",
+  "news": "Sites that break in the browser pane run in Chrome on your computer and are streamed to you."
  },
  {
   "id": "browser.local-network",
@@ -2556,7 +2590,8 @@
   "shot": null,
   "show": true,
   "major": true,
-  "since": "earlier"
+  "since": "earlier",
+  "news": "Without Tailscale, devices on the same network can still connect."
  },
  {
   "id": "connect.pairing-code",
@@ -2642,7 +2677,8 @@
   "shot": "settings-pair",
   "show": true,
   "major": true,
-  "since": "earlier"
+  "since": "earlier",
+  "news": "A paired device can show a QR code that pairs another device."
  },
  {
   "id": "connect.add-computer",
@@ -2662,7 +2698,8 @@
   "shot": "settings-connection",
   "show": true,
   "major": true,
-  "since": "0.9.82"
+  "since": "0.9.82",
+  "news": "One device can connect to several computers and switch between them."
  },
  {
   "id": "connect.switch-computer",
@@ -2786,7 +2823,8 @@
   "shot": "settings-about",
   "show": true,
   "major": true,
-  "since": "0.9.18"
+  "since": "0.9.18",
+  "news": "You can update PocketTUI on the computer from the phone."
  },
  {
   "id": "connect.update-resume",
@@ -2897,7 +2935,8 @@
   "shot": null,
   "show": false,
   "major": true,
-  "since": "0.9.237"
+  "since": "0.9.237",
+  "news": "PocketTUI is available as a desktop app for Mac and Linux."
  },
  {
   "id": "notify.state-badges",
@@ -2923,7 +2962,8 @@
   "shot": "rail-states",
   "show": true,
   "major": true,
-  "since": "earlier"
+  "since": "earlier",
+  "news": "Each session shows whether it is running, waiting for you or done."
  },
  {
   "id": "notify.unread",
@@ -2991,7 +3031,8 @@
   "shot": null,
   "show": true,
   "major": true,
-  "since": "earlier"
+  "since": "earlier",
+  "news": "The phone gets a notification when a session needs you or finishes."
  },
  {
   "id": "notify.ntfy",
@@ -3093,7 +3134,8 @@
   "shot": "settings-appearance",
   "show": true,
   "major": true,
-  "since": "0.9.99"
+  "since": "0.9.99",
+  "news": "You can pick the terminal's colour scheme for light mode and for dark mode."
  },
  {
   "id": "theme.import",
@@ -3113,7 +3155,8 @@
   "shot": "settings-appearance",
   "show": true,
   "major": true,
-  "since": "0.9.99"
+  "since": "0.9.99",
+  "news": "You can import your own terminal colour scheme."
  },
  {
   "id": "theme.min-contrast",
@@ -3217,7 +3260,8 @@
   "shot": "editor",
   "show": true,
   "major": true,
-  "since": "earlier"
+  "since": "earlier",
+  "news": "The editor has a Vim mode."
  },
  {
   "id": "hood.privacy-direct",
@@ -3365,7 +3409,8 @@
   "shot": "report",
   "show": true,
   "major": true,
-  "since": "0.9.10"
+  "since": "0.9.10",
+  "news": "You can report a problem from inside the app."
  },
  {
   "id": "hood.report-diagnostics",
@@ -3422,7 +3467,8 @@
   "shot": null,
   "show": true,
   "major": true,
-  "since": "earlier"
+  "since": "earlier",
+  "news": "A demo lets you try the app before installing anything."
  },
  {
   "id": "hood.pwa",

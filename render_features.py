@@ -3,8 +3,8 @@
 and agent-intro.md.
 
 Writes two files into --out: index.html, the standalone page (three tabs: the
-gallery for people, the contract for agents, and the release each headline
-feature arrived in), and features.md, the agent tab as
+release each headline feature arrived in, which the page opens on, the gallery
+for people, and the contract for agents), and features.md, the agent tab as
 Markdown, opening with the same hand-over intro as the tab. Screenshots are
 referenced as relative shots/<id>-{light,dark}.webp; the deploy copies them
 there from assets/feature_shots/ (feature_shots.mjs regenerates them)."""
@@ -222,24 +222,27 @@ details.ref>.ref-body{display:grid;grid-template-columns:minmax(0,1fr);gap:36px}
 summary{font-family:var(--serif);font-size:18px;cursor:pointer}
 details[open] summary{margin-bottom:12px}
 .empty{color:var(--secondary)}
-.news{display:grid;grid-template-columns:minmax(0,1fr);gap:28px;max-width:760px}
+.news{display:grid;grid-template-columns:minmax(0,1fr);max-width:760px}
+.news .lead{padding-bottom:12px}
 .news .lead{color:var(--secondary)}
-.rel{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
-.rel h2{display:flex;align-items:baseline;gap:10px;font:inherit}
+.rel{display:grid;grid-template-columns:92px minmax(0,1fr);column-gap:14px;align-items:baseline;
+ border-top:1px solid var(--hair);padding:10px 0 12px}
+.rel h2{display:flex;flex-direction:column;align-items:flex-start;gap:3px;font:inherit}
 .ver{font:12px/1.6 var(--mono);color:var(--ink-2);border:1px solid var(--hair-strong);border-radius:4px;padding:0 6px;
  min-width:calc(8ch + 14px);white-space:nowrap}
 .rel time{font:13px/1.4 var(--sans);color:var(--secondary);white-space:nowrap}
-.rel ul{list-style:none;margin:0;padding:0;display:grid}
-.rel li{border-top:1px solid var(--hair);padding:10px 0 12px;display:grid;gap:3px}
-.rel h3{font-size:16px}
+.rel ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.rel.early h2{grid-column:1/-1;margin-bottom:6px}
+.rel.early ul{grid-column:2}
+.rel li{font:15px/1.45 var(--sans);color:var(--ink);padding:2px 0}
 @media (min-width:900px){
  #p-new{grid-template-columns:minmax(0,1fr)}
- .news{max-width:none;gap:0}
+ .news{max-width:none}
  .news .lead{padding:0 0 18px 240px}
- .rel{grid-template-columns:200px minmax(0,720px);column-gap:40px;max-width:960px;border-top:1px solid var(--hair);padding:14px 0 18px}
- .rel h2{flex-direction:column;align-items:flex-start;gap:4px;padding-top:1px}
- .rel li{border-top:0;padding:0 0 12px}
- .rel li+li{border-top:1px solid var(--hair);padding-top:10px}
+ .rel{grid-template-columns:200px minmax(0,720px);column-gap:40px;max-width:960px;padding:12px 0 14px}
+ .rel h2{flex-direction:row;align-items:baseline;gap:10px}
+ .rel ul{gap:2px}
+ .rel.early h2{grid-column:auto;margin-bottom:0}
 }
 footer{font:12px/1.5 var(--sans);color:var(--tertiary);max-width:1000px;margin:0 auto;padding:0 16px 32px}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);max-width:calc(100% - 32px);
@@ -750,7 +753,8 @@ def since_label(s, rel):
 
 
 def news_html(recs, rel):
-    """The What's new tab: releases newest first, each with the headline features it brought."""
+    """The What's new tab: releases newest first, each with the headline features it brought, one
+    sentence each (the record's `news`, else its title)."""
     blocks = {}
     for r in recs:
         s = rel["since"].get(r["id"])
@@ -764,10 +768,10 @@ def news_html(recs, rel):
         if day:
             d = date.fromisoformat(day)
             when = '<time datetime="%s">%d %s %d</time>' % (day, d.day, d.strftime("%b"), d.year)
-        items = "".join('<li data-s="%s"><h3>%s</h3><p class="oc">%s</p></li>' % (
-            search_text(r, False), e(r["title"]), e(r["outcome"])) for r in blocks[s])
-        out.append('<section class="rel"><h2><span class="ver">%s</span>%s</h2><ul>%s</ul></section>'
-                   % (e(since_label(s, rel)), when, items))
+        lines = [r.get("news") or r["title"] for r in blocks[s]]
+        items = "".join('<li data-s="%s">%s</li>' % (e(t.lower()), e(t)) for t in lines)
+        out.append('<section class="rel%s"><h2><span class="ver">%s</span>%s</h2><ul>%s</ul></section>'
+                   % (" early" if s == "earlier" else "", e(since_label(s, rel)), when, items))
     out.append('<p class="empty" hidden>Nothing matches.</p></div>')
     return "".join(out)
 
@@ -833,15 +837,15 @@ def build(recs, contract_md, man, gains_md, rel=None):
         "<style>%s</style>" % CSS.strip(),
         '<div class="hdr"><div class="bar"><h1>What PocketTUI can do</h1>'
         '<div class="tabs" role="tablist">'
-        '<button type="button" role="tab" data-tab="you" aria-controls="p-you" aria-selected="true">For you</button>'
+        '<button type="button" role="tab" data-tab="new" aria-controls="p-new" aria-selected="true">What&rsquo;s new</button>'
+        '<button type="button" role="tab" data-tab="you" aria-controls="p-you" aria-selected="false" tabindex="-1">For you</button>'
         '<button type="button" role="tab" data-tab="agent" aria-controls="p-agent" aria-selected="false" tabindex="-1">For your agent</button>'
-        '<button type="button" role="tab" data-tab="new" aria-controls="p-new" aria-selected="false" tabindex="-1">What&rsquo;s new</button>'
         '</div><button type="button" class="close" aria-label="Close" hidden>%s</button></div>' % close_svg,
         '<input id="q" type="search" autocomplete="off" placeholder="Search %d things…" aria-label="Search features"></div>' % sum(n for _, n in you_groups),
-        '<div class="panel" id="p-you" role="tabpanel">%s<div class="main">%s</div></div>' % (nav_html(you_groups, ""), "".join(you)),
+        '<div class="panel" id="p-you" role="tabpanel" hidden>%s<div class="main">%s</div></div>' % (nav_html(you_groups, ""), "".join(you)),
         '<div class="panel" id="p-agent" role="tabpanel" hidden>%s<div class="main agent-main">%s</div></div>' % (
             nav_html(agent_groups, "-agent"), "".join(agent)),
-        '<div class="panel" id="p-new" role="tabpanel" hidden><div class="main">%s</div></div>' % news_html(recs, rel),
+        '<div class="panel" id="p-new" role="tabpanel"><div class="main">%s</div></div>' % news_html(recs, rel),
         '<footer>Rendered from catalog.json, %d features.</footer>' % len(recs),
         '<div id="toast" role="status" hidden></div>',
         '<div id="lb" role="dialog" aria-modal="true" aria-label="Screenshot" hidden>'
