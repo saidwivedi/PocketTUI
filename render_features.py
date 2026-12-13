@@ -87,7 +87,9 @@ CSS = r"""
 --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
 --mono:ui-monospace,"SF Mono",Menlo,monospace;
 --hdr:112px;
+--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);
 }
+:root[data-embed]{--sat:0px;--sab:0px}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
 --paper:#16140f;--paper-rec:#1a1813;--card:#1f1c16;--card-2:#25211a;--hair:#2b2720;--hair-strong:#3a3428;
 --ink:#f3ede0;--ink-2:#d8d1c0;--secondary:#a89f8d;--tertiary:#857c6c;--umber:#d0724a;--umber-soft:rgba(208,114,74,.14);
@@ -111,8 +113,8 @@ code{font-size:13px;background:var(--paper-rec);padding:1px 4px;border-radius:4p
 kbd{font-size:12px;border:1px solid var(--hair-strong);border-radius:4px;padding:0 4px;background:var(--card);white-space:nowrap}
 .sep{color:var(--tertiary);padding:0 2px}
 .eyebrow{font:600 11px/1.4 var(--sans);text-transform:uppercase;letter-spacing:.06em;color:var(--secondary)}
-.hdr{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--paper);border-bottom:1px solid var(--hair);
- padding:10px 16px 12px;display:grid;gap:10px}
+.hdr{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--hair);
+ padding:calc(10px + var(--sat)) 16px 12px;display:grid;gap:10px}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;max-width:1000px;margin:0 auto;width:100%}
 .bar h1{font-size:20px;flex:1 1 auto}
 .tabs{display:flex;gap:18px;order:3;flex-basis:100%}
@@ -245,7 +247,7 @@ details[open] summary{margin-bottom:12px}
  .rel.early h2{grid-column:auto;margin-bottom:0}
 }
 footer{font:12px/1.5 var(--sans);color:var(--tertiary);max-width:1000px;margin:0 auto;padding:0 16px 32px}
-#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);max-width:calc(100% - 32px);
+#toast{position:fixed;left:50%;bottom:calc(20px + var(--sab));transform:translateX(-50%);max-width:calc(100% - 32px);
  background:var(--ink);color:var(--paper);font:14px/1.4 var(--sans);padding:9px 14px;border-radius:8px;z-index:9;transition:opacity .2s}
 .shot{cursor:zoom-in}
 #lb{position:fixed;inset:0;z-index:20;background:color-mix(in srgb,var(--ink) 88%,transparent);display:flex;flex-direction:column;
@@ -864,7 +866,7 @@ STANDALONE_HEAD = """<!doctype html>
 <meta name="description" content="Everything PocketTUI does, with screenshots, and the contract an agent in one of its terminals can rely on.">
 __THEME_STAMP__
 <style>
-  :root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  :root { padding-bottom: var(--sab); }
   body { margin: 0; font: 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   img { max-width: 100%; }
   [hidden] { display: none !important; }
@@ -879,12 +881,16 @@ __THEME_STAMP__
 # which the stylesheet's two dark blocks and the screenshots' pick both key off,
 # and the app posts {type: "pockettui-theme"} to restamp when its theme changes
 # while the page is open (44-features-guide.js). Opened on its own with no
-# param, nothing is stamped and the OS decides, as before.
+# param, nothing is stamped and the OS decides, as before. Framed (or ?embed=1),
+# data-embed zeroes the safe-area insets: the app's overlay already keeps the
+# notch and the home indicator clear, and the header owns the top inset only
+# when the page fills the screen.
 THEME_STAMP = """<script>
 (function(){
   var root = document.documentElement;
   function stamp(t){ if (t === "light" || t === "dark") root.setAttribute("data-theme", t); }
   try { stamp(new URLSearchParams(location.search).get("theme")); } catch (e) {}
+  if (window.parent !== window || /[?&]embed=1(&|$)/.test(location.search)) root.setAttribute("data-embed", "");
   window.addEventListener("message", function(e){
     var d = e.data;
     if (e.source === window.parent && d && d.type === "pockettui-theme") stamp(d.theme);
