@@ -103,8 +103,8 @@
    "src/mobile/js/06-session-list.js:985-1341",
    "app.py:3355-3544"
   ],
-  "shot": null,
-  "show": false
+  "shot": "new-session-folder",
+  "show": true
  },
  {
   "id": "sessions.new-shortcut",
@@ -188,6 +188,23 @@
   "show": false
  },
  {
+  "id": "sessions.hide-list",
+  "group": "Stay attached to your work",
+  "title": "Hide the session list",
+  "outcome": "Give the terminal and its panes the whole window; a dot on the divider says when a session needs you, and the list comes back with one click or whenever nothing is open.",
+  "where": "The tab on the divider beside the session list (it shows when you point at the divider)",
+  "surface": "wide",
+  "gates": [],
+  "needs": null,
+  "hidden": 3,
+  "agent": null,
+  "sources": [
+   "src/mobile/js/31-wide-layout.js:108-180"
+  ],
+  "shot": null,
+  "show": false
+ },
+ {
   "id": "sessions.restore",
   "group": "Stay attached to your work",
   "title": "Bring sessions back after a restart",
@@ -202,8 +219,8 @@
    "src/mobile/js/06-session-list.js:511-659",
    "app.py:12249-12854"
   ],
-  "shot": null,
-  "show": false
+  "shot": "restore",
+  "show": true
  },
  {
   "id": "sessions.kill",
@@ -360,14 +377,14 @@
    "src/mobile/js/52-custom-keys.js:1-291",
    "src/mobile/index.src.html:1813-1864"
   ],
-  "shot": null,
+  "shot": "custom-keys",
   "show": true
  },
  {
   "id": "compose.composer",
   "group": "Type and talk from a phone",
   "title": "Write a message before sending",
-  "outcome": "Type or dictate a longer message in a box, edit it, then send it in one piece.",
+  "outcome": "Type or dictate a longer message in a box, edit it, then send it in one piece. On a phone, tap the box to write in it, or double-tap the terminal to type straight into it.",
   "where": "Message box under the terminal (always shown on touch; the mic key toggles it on a laptop) > Send",
   "surface": "both",
   "gates": [],
@@ -874,8 +891,8 @@
   "id": "files.explorer",
   "group": "Files and code",
   "title": "Browse your computer's files",
-  "outcome": "Browse your computer's folders, starting at home or at the folder your terminal is in.",
-  "where": "Folder button on the session list (home), or the folder key in the key bar (session's folder)",
+  "outcome": "Browse your computer's folders, starting at the folder your terminal is in, or where you left off in that session.",
+  "where": "Folder key inside a session (in the key bar on a phone, the key pill on a laptop)",
   "surface": "both",
   "gates": [],
   "needs": "fs",
@@ -951,6 +968,28 @@
    "src/mobile/js/08-links.js:410-616"
   ],
   "shot": "viewer",
+  "show": true
+ },
+ {
+  "id": "files.3d-viewer",
+  "group": "Files and code",
+  "title": "Look at 3D models",
+  "outcome": "Meshes and point clouds open in a 3D view you can turn and zoom, on a ground grid with the axes shown in the corner.",
+  "where": "Tap a .obj, .ply, .stl, .glb, .gltf, .pcd, .xyz, .pts, .off, .npy or .npz file in the file browser or terminal; Grid hides the grid",
+  "surface": "both",
+  "gates": [],
+  "needs": "fs",
+  "hidden": 2,
+  "agent": {
+   "kind": "convention",
+   "text": "Print the absolute path of a .ply, .obj, .stl, .glb, .gltf, .pcd, .xyz, .pts, .off, .npy or .npz file and the user can tap it to open the 3D viewer. An .obj's .mtl and textures and a .gltf's .bin are read from the folder beside it, so keep them together; a missing .mtl shows the plain mesh.",
+   "contract": null
+  },
+  "sources": [
+   "src/mobile/js/48-mesh-viewer.js:1-942",
+   "src/mobile/js/08-links.js:467-474"
+  ],
+  "shot": "mesh-viewer",
   "show": true
  },
  {
@@ -1148,7 +1187,7 @@
   "id": "files.upload",
   "group": "Files and code",
   "title": "Upload files to the computer",
-  "outcome": "Send files from your device into the folder on screen, with a prompt before replacing one.",
+  "outcome": "Send files of up to 2 GB from your device into the folder on screen, with a progress bar and a prompt before replacing one.",
   "where": "File browser > + > Upload",
   "surface": "both",
   "gates": [],
@@ -1199,7 +1238,7 @@
    "src/mobile/js/28-file-explorer.js:2247-2352",
    "app.py:3893-3946"
   ],
-  "shot": null,
+  "shot": "explorer-add",
   "show": false
  },
  {
@@ -1332,21 +1371,39 @@
   "id": "files.save-conflict",
   "group": "Files and code",
   "title": "No overwriting others' changes",
-  "outcome": "If the file changed on disk while you edited it, Save asks whether to overwrite it or reload the new version.",
-  "where": "Automatic on Save",
+  "outcome": "If the file changed on your computer while you edited it, Save shows how the two versions differ and lets you keep yours, keep the computer's, save yours as a copy, or merge the two when they do not clash.",
+  "where": "Automatic on Save; Resolve on the editor's note opens the choice again",
   "surface": "both",
   "gates": [],
   "needs": "fs",
   "hidden": 3,
   "agent": {
    "kind": "convention",
-   "text": "If you write a file the user has open in the editor, their next Save gets a conflict prompt (Overwrite or Reload) instead of silently replacing your change; nothing is shown to them until they press Save.",
+   "text": "If you write a file the user has open in the editor, their next Save is refused and shows them the difference between your version and theirs, with Keep mine, Keep the computer's, Save mine as a copy and, when the edits do not overlap, Merge both; nothing is shown to them until they press Save.",
    "contract": null
   },
   "sources": [
-   "app.py:3772-3817"
+   "app.py:3772-3817",
+   "src/mobile/js/51-drafts.js:1176-1330"
   ],
-  "shot": "editor",
+  "shot": "conflict",
+  "show": false
+ },
+ {
+  "id": "files.offline-edits",
+  "group": "Files and code",
+  "title": "Unsaved edits survive a lost connection",
+  "outcome": "Text you type in the editor is kept on the device and put back if the page reloads, and a save that cannot reach your computer waits and goes out when it is back.",
+  "where": "Automatic in the editor; the unsaved pill beside New session lists files with unsaved changes",
+  "surface": "both",
+  "gates": [],
+  "needs": "fs",
+  "hidden": 3,
+  "agent": null,
+  "sources": [
+   "src/mobile/js/51-drafts.js:1-1697"
+  ],
+  "shot": "conflict",
   "show": false
  },
  {
@@ -1410,8 +1467,8 @@
   "id": "files.workspace",
   "group": "Files and code",
   "title": "Folder tree and file tabs",
-  "outcome": "Expand the file browser and it becomes a code editor's layout: the folder tree on the left at the width you drag it to, and the files you pick in the tree open as tabs on the right.",
-  "where": "Docked file browser > expand key; drag the seam beside the tree; Ctrl+S saves the tab you are typing in, Escape shrinks the pane",
+  "outcome": "Expand the file browser and it becomes a code editor's layout: the folder tree on the left at the width you drag it to, the files you pick open as tabs, a tab dragged aside splits the area into up to four groups, and the terminal sits in a panel below.",
+  "where": "Docked file browser > Workspace at the left of its bar (or the expand key); drag the seam beside the tree; Ctrl+S saves the tab you are typing in, Escape shrinks the pane",
   "surface": "wide",
   "gates": [],
   "needs": "fs",
@@ -1421,7 +1478,7 @@
    "src/mobile/js/47-workspace.js:418-1660",
    "src/mobile/js/28-file-explorer.js:645-672"
   ],
-  "shot": null,
+  "shot": "workspace",
   "show": true
  },
  {
@@ -1439,7 +1496,7 @@
    "src/mobile/js/47-workspace.js:35-85",
    "app.py:5064-5098"
   ],
-  "shot": null,
+  "shot": "git-badges",
   "show": true
  },
  {
@@ -1447,7 +1504,7 @@
   "group": "Files and code",
   "title": "Commit history of a branch",
   "outcome": "See the commits of the branch picked in the branch pop-up, coloured like a git log: open one to the files it changed, and a file to the diff of that commit.",
-  "where": "File browser > the history key beside the branch pop-up (inside a repo); also the History section of the Source control view",
+  "where": "File browser > the History pill beside the branch pop-up (inside a repo); also the History section of the expanded file browser's Git tab",
   "surface": "both",
   "gates": [],
   "needs": "git_log",
@@ -1458,7 +1515,7 @@
    "src/mobile/js/28-file-explorer.js",
    "app.py:5279-5425"
   ],
-  "shot": null,
+  "shot": "commit-history",
   "show": true
  },
  {
@@ -1483,7 +1540,7 @@
    "src/mobile/js/47-workspace.js",
    "app.py:5746-5870"
   ],
-  "shot": null,
+  "shot": "source-control",
   "show": true
  },
  {
@@ -1502,7 +1559,7 @@
    "src/mobile/js/47-workspace.js:1416-1573",
    "app.py:3624-3655"
   ],
-  "shot": null,
+  "shot": "inline-changes",
   "show": true
  },
  {
@@ -1617,6 +1674,24 @@
   ],
   "shot": "diff",
   "show": true
+ },
+ {
+  "id": "git.word-diff",
+  "group": "Files and code",
+  "title": "See exactly which words changed",
+  "outcome": "When a line is edited, the old and new line show with only the words that differ picked out, so a one-word fix in a long paragraph is easy to find.",
+  "where": "Automatic in the Changes pane and in a changed file's tab in the expanded file browser",
+  "surface": "wide",
+  "gates": [],
+  "needs": "git",
+  "hidden": 3,
+  "agent": null,
+  "sources": [
+   "src/mobile/js/47-workspace.js:456-560",
+   "src/mobile/js/37-git-diff.js:288-330"
+  ],
+  "shot": "diff-words",
+  "show": false
  },
  {
   "id": "git.undo-revert",
@@ -2108,6 +2183,25 @@
   "show": false
  },
  {
+  "id": "browser.basic-auth",
+  "group": "Preview and browse",
+  "title": "Password-protected pages load fully",
+  "outcome": "After you sign in to a page that asks for a username and password, your computer remembers it for that site, so the page's fonts, icons and data load too.",
+  "where": "Automatic in the browser pane; Settings > Connection > Browser > Clear browsing data forgets it",
+  "surface": "wide",
+  "gates": [
+   "needs httpx"
+  ],
+  "needs": "browse",
+  "hidden": 4,
+  "agent": null,
+  "sources": [
+   "app.py:9120-9200"
+  ],
+  "shot": null,
+  "show": false
+ },
+ {
   "id": "browser.pdf",
   "group": "Preview and browse",
   "title": "PDF links in the browser",
@@ -2408,7 +2502,7 @@
   "id": "connect.switch-computer",
   "group": "Connect computers and devices",
   "title": "Switch between computers",
-  "outcome": "Jump to another paired computer and see its sessions; each is listed by name with its address underneath.",
+  "outcome": "Jump to another paired computer and see its sessions; each is listed by name with its address underneath and whether it answers right now.",
   "where": "Computer pill on the session list (2+ computers), or Settings > Connection > Computer",
   "surface": "both",
   "gates": [],
@@ -2603,6 +2697,25 @@
    "pockettui.service:22-28",
    "install.sh:1370-1412",
    "install.sh:1588-1593"
+  ],
+  "shot": null,
+  "show": false
+ },
+ {
+  "id": "connect.desktop-app",
+  "group": "Connect computers and devices",
+  "title": "A desktop app for Mac and Linux",
+  "outcome": "PocketTUI in its own window, where Ctrl+W and Ctrl+T reach the terminal, Ctrl+Shift+Space (Cmd+Shift+Space on a Mac) brings it forward, and the browser pane keeps your sign-ins.",
+  "where": "On the laptop: curl -fsSL https://pockettui.com/desktop.sh | bash",
+  "surface": "wide",
+  "gates": [],
+  "needs": null,
+  "hidden": 3,
+  "agent": null,
+  "sources": [
+   "desktop/main.js",
+   "desktop.sh:1-40",
+   "src/mobile/js/46-desktop-browser.js"
   ],
   "shot": null,
   "show": false
@@ -2975,7 +3088,7 @@
   "id": "hood.debug-log",
   "group": "Under the hood",
   "title": "On-screen debug log",
-  "outcome": "Show the app's internal log on screen, like a browser console on a phone.",
+  "outcome": "Show the app's internal log on screen, like a browser console on a phone; turning it off offers to send the log to support.",
   "where": "Settings > About > Debug log",
   "surface": "both",
   "gates": [],

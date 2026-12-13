@@ -40,8 +40,8 @@ const FAKE_TOKEN = "ABCDE23456";
 const FONT = 14;
 const HOME = "/home/alice";
 const HOST = "dev-laptop";
-const SERVER_VERSION = "0.9.172";
-const LATEST_VERSION = "0.9.175";
+const SERVER_VERSION = "0.9.350";
+const LATEST_VERSION = "0.9.352";
 
 // The address the page and the backend are reached at. Chrome resolves it to
 // the stub (--host-resolver-rules), so the Connection tab, the pairing QR and
@@ -132,6 +132,8 @@ const CAPABILITIES = {
   git: true, git_ref: true, search: true, ping: true, update: true, pair_qr: true, update_status: true,
   type: true, relay: true, browse: true, browse_tab: true, bookmarks: true, zip_dir: true,
   thumbs: true, pdf_thumbs: true, browser_full: true, mode: true,
+  git_status: true, git_index: true, git_hunks: true, git_log: true, git_commit: true,
+  upload_dirs: true, upload_stream: true, session_order: true, restore: true, session_start: true,
 };
 
 const NOTES_MD = [
@@ -192,6 +194,110 @@ const DIFF_UI = [
   " }",
   "",
 ].join("\n");
+
+// README.md with two lines reworded: the diff pane and the workspace marks
+// highlight only the words that changed.
+const README_EDITS = [
+  ["A small web application.\n", "A small web application for tracking items.\n"],
+  ["The dev server listens on port 5173.\n", "The dev server listens on port 5173 and reloads on save.\n"],
+];
+const DIFF_README = [
+  "diff --git a/README.md b/README.md",
+  "index 5d0e1f2..a7c3b98 100644",
+  "--- a/README.md",
+  "+++ b/README.md",
+  "@@ -1,13 +1,13 @@",
+  " # webapp",
+  " ",
+  "-A small web application.",
+  "+A small web application for tracking items.",
+  " ",
+  " ## Getting started",
+  " ",
+  "     npm install",
+  "     npm run dev",
+  " ",
+  "-The dev server listens on port 5173.",
+  "+The dev server listens on port 5173 and reloads on save.",
+  " ",
+  " ## Budget",
+  " ",
+  "",
+].join("\n");
+
+// What "the computer" saved to src/utils.js while the conflict shot was
+// editing it: the editor's Save is refused and the dialog shows both versions.
+const UTILS_THEIRS = "export function debounce(fn, ms = 200) {\n  let timer = null;\n  return (...args) => {\n    clearTimeout(timer);\n    timer = setTimeout(() => fn(...args), ms);\n  };\n}\n";
+
+// The branch's history for the History pill and Source control.
+function gitLog() {
+  const now = Math.floor(Date.now() / 1000);
+  const c = (h, subject, author, ago, refs = [], body = "") => ({
+    sha: h.padEnd(40, "0"), short: h.slice(0, 7), parents: [h.split("").reverse().join("").padEnd(40, "1")],
+    author, email: author.toLowerCase() + "@example.net", time: now - ago, refs, subject, body,
+  });
+  return [
+    c("9f4e7a1c3d", "Router: trailing slashes resolve to the same route", "Alice", 50 * 60,
+      ["HEAD -> feature/router-cleanup", "origin/feature/router-cleanup"]),
+    c("c02d9e5b81", "UI: count the registered routes on <main>", "Alice", 3 * 3600),
+    c("71aa0b2f4e", "Tests: router resolves a registered route", "Bob", 26 * 3600),
+    c("5d0e1f2a90", "README: getting started and the bundle budget", "Carol", 2 * 86400, ["origin/main", "main", "tag: v0.4.2"]),
+    c("3b1c2d0e77", "Utils: debounce helper", "Bob", 3 * 86400),
+    c("e8f17a4c02", "API client reads API_URL from the environment", "Alice", 4 * 86400),
+    c("a41b9d3e65", "Docs: caching notes and the architecture sketch", "Carol", 6 * 86400),
+    c("0c6e2f8b19", "Vite dev server on port 5173", "Alice", 8 * 86400, ["tag: v0.4.0"]),
+    c("6f20d1aa48", "First commit", "Alice", 12 * 86400),
+  ];
+}
+const COMMIT_FILES = [
+  { path: "src/router.js", status: "M", adds: 6, dels: 1, binary: false },
+  { path: "tests/router.test.js", status: "M", adds: 7, dels: 0, binary: false },
+  { path: "docs/diagram.png", status: "A", adds: 0, dels: 0, binary: true },
+];
+
+// The sessions a lost tmux server took, offered back by the restore card.
+function restoreOffers() {
+  const lost = Math.floor(Date.now() / 1000) - 7 * 60;
+  return [
+    { name: "webapp", alias: "", cwd: HOME + "/projects/webapp", cwd_exists: true, command: "claude",
+      resume: "claude --resume 4f1c2a9e", resumes: "Claude Code", last_cmd: "", lost, lines: 412 },
+    { name: "api", alias: "", cwd: HOME + "/projects/api-service", cwd_exists: true, command: "python3",
+      resume: "", resumes: "", last_cmd: ".venv/bin/python main.py", lost, lines: 87 },
+    { name: "docs", alias: "setup guide", cwd: HOME + "/projects/webapp/docs", cwd_exists: true, command: "codex",
+      resume: "codex resume 0b7d3e51", resumes: "Codex", last_cmd: "", lost, lines: 230 },
+  ];
+}
+
+// A torus knot as a Wavefront OBJ: a small invented model for the 3D viewer.
+function knotObj() {
+  const P = 2, Q = 3, SEG = 160, SIDES = 14, R = 1, TUBE = 0.28;
+  const at = (t) => {
+    const r = R * (2 + Math.cos(Q * t)) / 2.4;
+    return [r * Math.cos(P * t), r * Math.sin(P * t), R * Math.sin(Q * t) / 2.4];
+  };
+  const sub = (a, b) => a.map((v, i) => v - b[i]);
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const norm = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
+  const out = ["# torus knot (2,3)", "o knot"];
+  for (let i = 0; i < SEG; i++) {
+    const t = (i / SEG) * Math.PI * 2;
+    const p = at(t), tan = norm(sub(at(t + 0.001), p));
+    const n = norm(cross(tan, [0, 0, 1])), b = norm(cross(tan, n));
+    for (let j = 0; j < SIDES; j++) {
+      const a = (j / SIDES) * Math.PI * 2;
+      const v = p.map((x, k) => x + TUBE * (Math.cos(a) * n[k] + Math.sin(a) * b[k]));
+      out.push("v " + v.map((x) => x.toFixed(5)).join(" "));
+    }
+  }
+  for (let i = 0; i < SEG; i++) {
+    for (let j = 0; j < SIDES; j++) {
+      const a = i * SIDES + j + 1, b = ((i + 1) % SEG) * SIDES + j + 1;
+      const c2 = ((i + 1) % SEG) * SIDES + ((j + 1) % SIDES) + 1, d = i * SIDES + ((j + 1) % SIDES) + 1;
+      out.push(`f ${a} ${b} ${c2}`, `f ${a} ${c2} ${d}`);
+    }
+  }
+  return out.join("\n") + "\n";
+}
 
 // ---------------------------------------------------------- the file tree
 // The demo's own tree (read out of 11-fake-fs.js like the landing harness),
@@ -284,7 +390,23 @@ function buildTree(imgDir) {
     "    resolve(path) { return routes.get(path) || routes.get('*'); },\n",
     "    resolve(path) {\n      const clean = path.replace(/\\/+$/, '') || '/';\n      return routes.get(clean) || routes.get('*') || notFound;\n    },\n    size() { return routes.size; },\n",
   ).replace("const routes = new Map();\n", "const routes = new Map();\nconst notFound = () => 'not-found';\n");
+  for (const [a, b] of README_EDITS) web["README.md"] = web["README.md"].replace(a, b);
+  web.models = { "knot.obj": knotObj() };
   return tree;
+}
+
+// The index's copy of a file (/api/fs/read with ref ":"), which the workspace's
+// inline marks compare the buffer with: the demo's own text for the files the
+// stub edited and has not staged, null for one git has never seen.
+const DEMO_WEB = loadDemoFs().home.projects.webapp;
+const UNTRACKED = new Set(["docs/diagram.png", "scripts/snapshot.js", "models/knot.obj"]);
+function indexCopy(abs, current) {
+  const rel = abs.startsWith(HOME + "/projects/webapp/") ? abs.slice((HOME + "/projects/webapp/").length) : null;
+  if (rel === null) return current;
+  if (UNTRACKED.has(rel)) return null;
+  if (rel === "README.md") return DEMO_WEB["README.md"];
+  if (rel === "src/router.js") return DEMO_WEB.src["router.js"];
+  return current;
 }
 
 function resolvePath(p) {
@@ -377,7 +499,7 @@ button{background:#2563eb;color:#fff;border:0;border-radius:6px;padding:7px 14px
 <p style="margin-top:16px"><button>New item</button></p></main></body></html>`;
 
 function startServer(tree) {
-  const state = { sessionsAsked: 0, made: [], sockets: new Map(), updateStatus: null };
+  const state = { sessionsAsked: 0, made: [], sockets: new Map(), updateStatus: null, restore: false, theirs: new Map() };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const p = url.pathname;
@@ -389,7 +511,15 @@ function startServer(tree) {
     }
     if (p === "/api/sessions") {
       state.sessionsAsked++;
+      // After a restart: no live sessions yet, and the lost ones on offer.
+      if (state.restore) return sendJSON(res, 200, { sessions: [...state.made], restorable: restoreOffers().length });
       return sendJSON(res, 200, { sessions: [...state.made, ...fakeSessions(state.sessionsAsked)] });
+    }
+    if (p === "/api/restore" && req.method === "GET") return sendJSON(res, 200, { sessions: state.restore ? restoreOffers() : [] });
+    if (p === "/api/session/options") {
+      return sendJSON(res, 200, { home: HOME,
+        agents: [{ id: "claude", label: "Claude Code", available: true }, { id: "codex", label: "Codex", available: true }],
+        recent: [HOME + "/projects/webapp", HOME + "/projects/api-service", HOME + "/projects/webapp/docs"] });
     }
     if (p === "/api/session" && req.method === "POST") {
       const body = JSON.parse((await readBody(req)) || "{}");
@@ -418,9 +548,21 @@ function startServer(tree) {
     if (p === "/api/fs/list") { const [code, body] = fsList(tree, q("path")); return sendJSON(res, code, body); }
     if (p === "/api/fs/read") {
       const abs = resolvePath(q("path"));
-      const n = nodeAt(tree, abs);
+      let n = state.theirs.has(abs) ? state.theirs.get(abs) : nodeAt(tree, abs);
+      if (typeof n === "string" && q("ref") === ":") n = indexCopy(abs, n);
       if (typeof n !== "string") return sendJSON(res, 404, { error: "not_found" });
       return sendJSON(res, 200, { path: abs, content: n, hash: "h" + n.length, size: Buffer.byteLength(n), mtime: mtimeOf(abs), lossy: false });
+    }
+    if (p === "/api/fs/write" && req.method === "POST") {
+      const body = JSON.parse((await readBody(req)) || "{}");
+      const abs = resolvePath(body.path);
+      // src/utils.js was saved on the computer while it was open: refused.
+      if (abs === HOME + "/projects/webapp/src/utils.js") {
+        state.theirs.set(abs, UTILS_THEIRS);
+        return sendJSON(res, 409, { error: "conflict", hash: "h" + UTILS_THEIRS.length });
+      }
+      const text = String(body.content || "");
+      return sendJSON(res, 200, { path: abs, hash: "h" + text.length + "w", size: Buffer.byteLength(text), mtime: Math.floor(Date.now() / 1000) });
     }
     if (p === "/api/fs/thumb" || p === "/api/signed_file" || p === "/api/fs/download") {
       const abs = resolvePath(q("path"));
@@ -448,14 +590,35 @@ function startServer(tree) {
         ] });
       }
       return sendJSON(res, 200, { root, elapsed_ms: 6, files: [
+        { path: "README.md", status: " M", staged: false, unstaged: true },
         { path: "src/router.js", status: " M", staged: false, unstaged: true },
         { path: "src/ui.js", status: "M ", staged: true, unstaged: false },
       ] });
+    }
+    if (p === "/api/git/status") {
+      return sendJSON(res, 200, { root: HOME + "/projects/webapp", elapsed_ms: 9, files: [
+        { path: "README.md", status: " M", staged: false, unstaged: true },
+        { path: "docs/diagram.png", status: "??", staged: false, unstaged: true },
+        { path: "models/", status: "??", staged: false, unstaged: true },
+        { path: "scripts/snapshot.js", status: "??", staged: false, unstaged: true },
+        { path: "src/router.js", status: " M", staged: false, unstaged: true },
+        { path: "src/ui.js", status: "M ", staged: true, unstaged: false },
+      ] });
+    }
+    if (p === "/api/git/log") {
+      const all = gitLog();
+      const skip = Number(q("skip")) || 0;
+      return sendJSON(res, 200, { root: q("root"), ref: q("ref") || "HEAD", commits: all.slice(skip, skip + 50), more: false });
+    }
+    if (p === "/api/git/commit" && req.method === "GET") {
+      const c = gitLog().find((x) => x.sha === q("sha") || x.short === q("sha")) || gitLog()[0];
+      return sendJSON(res, 200, { ...c, merge: false, files: COMMIT_FILES });
     }
     if (p === "/api/git/diff") {
       const f = q("path");
       if (f === "src/router.js") return sendJSON(res, 200, { diff: DIFF_ROUTER, truncated: false });
       if (f === "src/ui.js") return sendJSON(res, 200, { diff: DIFF_UI, truncated: false });
+      if (f === "README.md") return sendJSON(res, 200, { diff: DIFF_README, truncated: false });
       const n = nodeAt(tree, HOME + "/projects/webapp/" + f);
       if (typeof n === "string") {
         const lines = n.replace(/\n$/, "").split("\n");
@@ -695,6 +858,17 @@ const openDiff = async (ui) => {
   await sleep(600);
 };
 
+// The docked file browser expanded into the workspace: the folder tree on the
+// left, the file area on the right, the terminal as a panel below.
+const workspace = async (ui) => {
+  await dockFiles(ui);
+  await ui.click('#screen-files .files-mode-seg[data-expanded="1"]', { after: 900 });
+  await ui.wait("#screen-files .ws-tree .ws-node");
+  await ui.settle();
+};
+// A tree row by its file name; folders open on a click like files do.
+const treeRow = (ui, name) => ui.clickText("#screen-files .ws-tree .ws-node", name, { after: 700 });
+
 const SHOTS = {
   "rail-states": {
     ...M, seed: RAIL_CLOSED,
@@ -703,7 +877,7 @@ const SHOTS = {
     async run(ui) { await ui.click("#btn-reload", { after: 800 }); await inSession(ui); },
   },
   "rail-shortcuts": {
-    ...M,
+    ...L,
     features: ["keys.shortcut-list", "terminal.shift-enter", "terminal.ctrl-c-copy", "terminal.drag-select", "terminal.copy-shortcut", "terminal.right-click-copy"],
     caption: "The Shortcuts card in the sidebar lists the keyboard shortcuts: copy on release, paste, interrupt or copy, newline, new session, changes and search.",
     async run(ui) { await inSession(ui); },
@@ -711,7 +885,7 @@ const SHOTS = {
   "new-session": {
     ...M, seed: RAIL_CLOSED,
     features: ["sessions.new"],
-    caption: "Starting a new session: the name field shows the name it will get if left empty.",
+    caption: "Starting a new session: the name it gets if left empty, the folder it starts in, and whether a shell, Claude Code or Codex starts there.",
     async run(ui) { await ui.click("#btn-new", { after: 500 }); },
   },
   "new-session-key": {
@@ -789,7 +963,7 @@ const SHOTS = {
     ...M, seed: RAIL_CLOSED,
     features: ["connect.version", "connect.update", "hood.about", "hood.debug-log"], also: ["hood.report"],
     caption: "Settings, About: the app and server versions, the Update server button, the debug log switch and Report a problem.",
-    async run(ui) { await ui.openSettings("about"); },
+    async run(ui) { await ui.openSettings("about"); await ui.page.evaluate(() => $("sheet-version").scrollIntoView({ block: "end" })); await sleep(300); },
   },
   "update-failed": {
     ...M, seed: RAIL_CLOSED, updateFailed: true,
@@ -878,8 +1052,8 @@ const SHOTS = {
   },
   "explorer-add": {
     ...M, seed: RAIL_CLOSED,
-    features: ["files.new", "files.upload"],
-    caption: "The + menu in the file browser: new file, new folder, upload.",
+    features: ["files.new", "files.upload", "files.folder-upload"],
+    caption: "The + menu in the file browser: new file, new folder, upload files or a whole folder.",
     async run(ui) { await dockFiles(ui); await ui.click("#btn-files-add", { after: 400 }); },
   },
   "explorer-drag": {
@@ -898,7 +1072,7 @@ const SHOTS = {
   },
   "editor": {
     ...L, seed: RAIL_CLOSED,
-    features: ["files.editor", "files.docked-views", "files.wrap", "editor.vim", "files.save-conflict"],
+    features: ["files.editor", "files.docked-views", "files.wrap", "editor.vim"],
     caption: "A file open in the editor beside the terminal, with Wrap, Vim and Save in its bar.",
     async run(ui) {
       await dockFiles(ui);
@@ -923,7 +1097,7 @@ const SHOTS = {
   "viewer": {
     ...M, seed: RAIL_CLOSED,
     features: ["files.media-viewer"],
-    caption: "A picture opened from the file browser, with the viewer expanded over the terminal; pinch, drag or double-tap to zoom.",
+    caption: "A picture opened from the file browser in the expanded viewer, with the terminal in a panel below; pinch, drag or double-tap to zoom.",
     async run(ui) {
       await dockFiles(ui);
       await ui.clickText("#files-list .file-row", "assets");
@@ -993,6 +1167,157 @@ const SHOTS = {
       await sleep(900);
     },
   },
+  "workspace": {
+    ...L, seed: RAIL_CLOSED,
+    features: ["files.workspace"], also: ["panes.expand"],
+    caption: "The file browser expanded into a workspace: the folder tree on the left, open files as tabs, and the terminal in a panel below.",
+    async run(ui) {
+      await workspace(ui);
+      await treeRow(ui, "src");
+      await treeRow(ui, "app.js");
+      await treeRow(ui, "router.js");
+      await treeRow(ui, "utils.js");
+      await ui.waitFn(() => !!document.querySelector("#screen-files .ws .cm-content"), null, 20000);
+      await sleep(600);
+    },
+  },
+  "git-badges": {
+    ...L, seed: RAIL_CLOSED,
+    features: ["files.git-badges"],
+    caption: "Change letters in the workspace's folder tree: M for an edited file, U for a new one, and a dot on each folder with changes inside.",
+    async run(ui) {
+      await workspace(ui);
+      await treeRow(ui, "src");
+      await treeRow(ui, "docs");
+      await treeRow(ui, "README.md");
+      await ui.waitFn(() => document.querySelectorAll("#screen-files .ws-tree .ws-badge, #screen-files .ws-tree .git-badge").length > 2, null, 10000);
+      await sleep(600);
+    },
+  },
+  "inline-changes": {
+    ...L, seed: RAIL_CLOSED,
+    features: ["files.workspace-inline-changes"], also: ["git.word-diff"],
+    caption: "A changed file open in the workspace with its changes marked in the text: the old line in red, the new one in green, the changed words picked out, and a tick and a cross on each change.",
+    async run(ui) {
+      await workspace(ui);
+      await treeRow(ui, "src");
+      await treeRow(ui, "router.js");
+      await ui.waitFn(() => !!document.querySelector("#screen-files .cm-ws-add, #screen-files .cm-ws-del"), null, 20000);
+      await sleep(600);
+    },
+  },
+  "source-control": {
+    ...L, seed: { ...RAIL_CLOSED, pockettui_ws_tree_w: "340" },
+    features: ["files.source-control"],
+    caption: "The workspace's Git tab: a commit message box, then staged, changed and untracked files with a tick, cross or undo on each, and the branch's history below.",
+    async run(ui) {
+      await workspace(ui);
+      await ui.clickText("#screen-files .ws-seg-tab", "Git", { after: 900 });
+      await ui.wait("#screen-files .ws-sc .sc-frow-open");
+      await ui.clickText("#screen-files .sc-frow-open", "Msrc/router.js", { after: 900 });
+      await sleep(600);
+    },
+  },
+  "commit-history": {
+    ...M, seed: RAIL_CLOSED,
+    features: ["files.commit-history"],
+    caption: "The History pill in the file browser: the branch's commits with their branch and tag labels, one opened to the files it changed.",
+    async run(ui) {
+      await dockFiles(ui);
+      await ui.click("#btn-files-history", { after: 900 });
+      await ui.wait("#screen-files .sc-row");
+      await ui.clickText("#screen-files .sc-row", "Router: trailing slashes", { after: 900 });
+      await ui.wait("#screen-files .sc-file");
+      await sleep(400);
+    },
+  },
+  "diff-words": {
+    ...M, seed: RAIL_CLOSED,
+    features: ["git.word-diff"],
+    caption: "The Changes pane on a reworded line: only the words that differ are highlighted.",
+    async run(ui) {
+      await openDiff(ui);
+      await ui.clickText("#diff-files *", "README.md").catch(() => {});
+      await sleep(900);
+    },
+  },
+  "mesh-viewer": {
+    ...M, seed: RAIL_CLOSED,
+    features: ["files.3d-viewer"],
+    caption: "A 3D model opened from the file browser, on a ground grid with the axes in the corner; drag to turn it, scroll or pinch to zoom.",
+    async run(ui) {
+      await dockFiles(ui);
+      await ui.clickText("#files-list .file-row", "models");
+      await ui.clickText("#files-list .file-row", "knot.obj");
+      await ui.waitFn(() => { const i = document.querySelector(".mesh-info"); return i && /vertices/.test(i.textContent); }, null, 30000);
+      await ui.click("#viewer .dock-expand", { after: 1500 });
+      // The first-use hint fades by itself after four seconds; waited out so
+      // both themes show the same frame.
+      await ui.waitFn(() => !document.querySelector(".mesh-hint"), null, 10000);
+      await sleep(300);
+    },
+  },
+  "conflict": {
+    ...L, seed: RAIL_CLOSED,
+    features: ["files.save-conflict", "files.offline-edits"],
+    caption: "Save found the file changed on the computer: the dialog shows both versions and offers to keep yours, keep the computer's, save yours as a copy, or merge both.",
+    async run(ui) {
+      await dockFiles(ui);
+      await ui.clickText("#files-list .file-row", "src");
+      await ui.clickText("#files-list .file-row", "utils.js");
+      await ui.waitFn(() => !!document.querySelector("#screen-editor .cm-content"), null, 20000);
+      await sleep(400);
+      await ui.click("#screen-editor .cm-content");
+      await ui.key("Control+End");
+      await ui.page.keyboard.type("\nexport const DEFAULT_WAIT_MS = 200;\n", { delay: 10 });
+      await ui.click("#btn-editor-save");
+      await ui.wait("#sheet-conflict.show #conflict-diff", 10000);
+      await sleep(600);
+    },
+  },
+  "restore": {
+    ...L, seed: RAIL_CLOSED, restore: true,
+    features: ["sessions.restore"],
+    caption: "After the computer restarted, the session list offers back the sessions that were open, with the folder, what each resumes and how much output was saved.",
+    async run(ui) { await sleep(600); },
+  },
+  "custom-keys": {
+    // A phone, cut to the bottom of the screen where the key bar is, at the
+    // cards' 16:8.6 so the guide's grid shows all of it.
+    // Short, so the terminal's text reaches down to the message box.
+    width: 390, height: 560, phone: true, clip: { x: 0, y: 560 - 210, width: 390, height: 210 },
+    seed: {
+      pockettui_custom_keys_seen: "1", pockettui_custom_keys_announced: "1",
+      pockettui_custom_keys: JSON.stringify([
+        [{ label: "Save", steps: [{ k: "x", ctrl: true }, { k: "s", ctrl: true }] },
+         { label: "Mode", steps: [{ k: "tab", shift: true }] },
+         { label: "Log", steps: [{ k: "o", ctrl: true }] },
+         { label: "/compact", text: "/compact", enter: true },
+         { label: "Rewind", steps: [{ k: "esc" }, { k: "esc" }] }],
+      ]),
+    },
+    features: ["keys.custom-keys"],
+    caption: "The bolt key on a phone's key bar opens a row of your own keys under the usual ones.",
+    async run(ui) {
+      await inSession(ui);
+      await ui.page.tap("#keybar .k-custom");
+      await sleep(700);
+    },
+  },
+  "new-session-folder": {
+    ...M, seed: RAIL_CLOSED,
+    features: ["sessions.new-in-folder"],
+    caption: "A new session set to start in ~/projects/webapp with Claude Code running there.",
+    async run(ui) {
+      await ui.click("#btn-new", { after: 500 });
+      await ui.wait("#new-start");
+      await ui.click("#btn-new-dir", { after: 700 });
+      // A recent folder is picked with one tap, back on the form.
+      await ui.clickText("#new-pick-list *", "webapp", { after: 600 });
+      await ui.wait("#new-form #btn-new-dir");
+      await ui.clickText("#new-agent *", "Claude Code", { after: 500 });
+    },
+  },
 };
 
 // ------------------------------------------------------------- capture
@@ -1007,9 +1332,11 @@ async function capture(ctx, srv, id, spec, theme, outPng) {
     if (u.startsWith("https://pockettui.com/version.txt")) return req.respond({ status: 200, contentType: "text/plain", body: LATEST_VERSION + "\n", headers: { "Access-Control-Allow-Origin": "*" } });
     req.abort();
   });
-  await page.setViewport({ width: spec.width, height: spec.height, deviceScaleFactor: SCALE, isMobile: false, hasTouch: false });
+  await page.setViewport({ width: spec.width, height: spec.height, deviceScaleFactor: SCALE, isMobile: !!spec.phone, hasTouch: !!spec.phone });
   srv.state.sessionsAsked = 0;
   srv.state.made = [];
+  srv.state.restore = !!spec.restore;
+  srv.state.theirs = new Map();
   srv.state.updateStatus = spec.updateFailed ? { status: "failed", ts: Math.floor(Date.now() / 1000) - 600, from: SERVER_VERSION, to: LATEST_VERSION } : null;
   const profiles = [
     { id: "p-dev", name: "", host: HOST, backend: PUBLIC, token: FAKE_TOKEN },
@@ -1020,6 +1347,11 @@ async function capture(ctx, srv, id, spec, theme, outPng) {
     pockettui_a2hs_dismissed: "1",
     pockettui_fontsize: String(FONT),
     pockettui_devname: "alice-laptop",
+    // The returning-user question (45-usage.js) already answered, so it does
+    // not open over the first screen of every shot.
+    pockettui_usage_consent: JSON.stringify({ consent: false, at: "2026-01-01T00:00:00Z", v: 999 }),
+    // Likewise the "New here?" toast the first session list brings.
+    pockettui_features_hint_seen: "1",
     ...(spec.unpaired ? {} : {
       pockettui_profiles: JSON.stringify(profiles),
       pockettui_profile: "p-dev",
@@ -1031,7 +1363,8 @@ async function capture(ctx, srv, id, spec, theme, outPng) {
   await page.evaluateOnNewDocument((s) => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, seed);
   await page.goto(PUBLIC + "/", { waitUntil: "load" });
   const ui = makeUI(page);
-  if (!spec.unpaired) await page.waitForFunction(() => $("list").querySelectorAll(".item[data-name]").length > 0, { timeout: 10000 });
+  if (spec.restore) await makeUI(page).wait("#restore-card:not([hidden]) .rs-meta", 10000);
+  else if (!spec.unpaired) await page.waitForFunction(() => $("list").querySelectorAll(".item[data-name]").length > 0, { timeout: 10000 });
   await ui.settle();
   try {
     await spec.run(ui);
@@ -1045,7 +1378,7 @@ async function capture(ctx, srv, id, spec, theme, outPng) {
   if (await page.evaluate(() => typeof term !== "undefined" && !!term && $("screen-term").classList.contains("active"))) await ui.remeasure();
   await sleep(spec.pause ?? 300);
   await ui.settle();
-  await page.screenshot({ path: outPng, captureBeyondViewport: false });
+  await page.screenshot({ path: outPng, captureBeyondViewport: false, ...(spec.clip ? { clip: spec.clip } : {}) });
   await page.close();
   if (errors.length) console.warn(`  ! ${id} ${theme}: page errors: ${errors.join(" | ")}`);
 }
@@ -1081,7 +1414,7 @@ function writeCatalogShots(man) {
   const ids = new Set(cat.map((r) => r.id));
   for (const f of primary.keys()) if (!ids.has(f)) console.warn(`  ! unknown catalog id in shots: ${f}`);
   for (const r of cat) r.shot = primary.get(r.id) || null;
-  fs.writeFileSync(catPath, JSON.stringify(cat, null, 1));
+  fs.writeFileSync(catPath, JSON.stringify(cat, null, 1) + "\n");
   console.log(`catalog.json: ${cat.filter((r) => r.shot).length} of ${cat.length} records have a shot`);
 }
 
@@ -1102,6 +1435,21 @@ async function main() {
       `--host-resolver-rules=MAP ${HOST}:5560 127.0.0.1:${new URL(srv.url).port}`,
       "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2"],
   });
+  // Phone shots need a browser whose pointer is coarse with no hover, which is
+  // what the shell's touch layout keys off (touchOnly, 01-helpers.js); the
+  // pointer is a launch flag, so they get a browser of their own.
+  let phoneBrowser = null;
+  const browserFor = async (spec) => {
+    if (!spec.phone) return browser;
+    if (!phoneBrowser) phoneBrowser = await puppeteer.launch({
+      executablePath: findChrome(), headless: true,
+      args: ["--no-sandbox", "--force-color-profile=srgb", "--font-render-hinting=none", "--hide-scrollbars",
+        "--enable-unsafe-swiftshader",
+        `--host-resolver-rules=MAP ${HOST}:5560 127.0.0.1:${new URL(srv.url).port}`,
+        "--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1"],
+    });
+    return phoneBrowser;
+  };
   const made = [];
   const failed = [];
   try {
@@ -1111,7 +1459,7 @@ async function main() {
         try {
           // A fresh context per capture: localStorage (layout, sort, pane
           // widths) must not carry from one shot into the next.
-          const ctx = await browser.createBrowserContext();
+          const ctx = await (await browserFor(SHOTS[id])).createBrowserContext();
           try { await capture(ctx, srv, id, SHOTS[id], theme, png); } finally { await ctx.close(); }
           made.push(png);
           console.log(`  ${id}-${theme}`);
@@ -1123,6 +1471,7 @@ async function main() {
     }
   } finally {
     await browser.close();
+    if (phoneBrowser) await phoneBrowser.close();
     srv.server.close();
   }
   if (args.debug) { console.log(`${made.length} PNGs in ${pngDir}`); return; }

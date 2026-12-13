@@ -15,8 +15,8 @@
   "caption": "The session sidebar: every session with its program and folder, Running, Needs input and Done badges, an unread session in bold, and a bell per row."
  },
  "rail-shortcuts": {
-  "width": 2320,
-  "height": 1240,
+  "width": 2880,
+  "height": 1600,
   "features": [
    "keys.shortcut-list",
    "terminal.shift-enter",
@@ -33,7 +33,7 @@
   "features": [
    "sessions.new"
   ],
-  "caption": "Starting a new session: the name field shows the name it will get if left empty."
+  "caption": "Starting a new session: the name it gets if left empty, the folder it starts in, and whether a shell, Claude Code or Codex starts there."
  },
  "new-session-key": {
   "width": 2320,
@@ -247,9 +247,10 @@
   "height": 1240,
   "features": [
    "files.new",
-   "files.upload"
+   "files.upload",
+   "files.folder-upload"
   ],
-  "caption": "The + menu in the file browser: new file, new folder, upload."
+  "caption": "The + menu in the file browser: new file, new folder, upload files or a whole folder."
  },
  "explorer-drag": {
   "width": 2320,
@@ -266,8 +267,7 @@
    "files.editor",
    "files.docked-views",
    "files.wrap",
-   "editor.vim",
-   "files.save-conflict"
+   "editor.vim"
   ],
   "caption": "A file open in the editor beside the terminal, with Wrap, Vim and Save in its bar."
  },
@@ -285,7 +285,7 @@
   "features": [
    "files.media-viewer"
   ],
-  "caption": "A picture opened from the file browser, with the viewer expanded over the terminal; pinch, drag or double-tap to zoom."
+  "caption": "A picture opened from the file browser in the expanded viewer, with the terminal in a panel below; pinch, drag or double-tap to zoom."
  },
  "diff": {
   "width": 2320,
@@ -349,5 +349,96 @@
    "files.two-explorers-sync"
   ],
   "caption": "Two file browsers in one column, each on its own folder."
+ },
+ "workspace": {
+  "width": 2880,
+  "height": 1600,
+  "features": [
+   "files.workspace",
+   "panes.expand"
+  ],
+  "caption": "The file browser expanded into a workspace: the folder tree on the left, open files as tabs, and the terminal in a panel below."
+ },
+ "git-badges": {
+  "width": 2880,
+  "height": 1600,
+  "features": [
+   "files.git-badges"
+  ],
+  "caption": "Change letters in the workspace's folder tree: M for an edited file, U for a new one, and a dot on each folder with changes inside."
+ },
+ "inline-changes": {
+  "width": 2880,
+  "height": 1600,
+  "features": [
+   "files.workspace-inline-changes",
+   "git.word-diff"
+  ],
+  "caption": "A changed file open in the workspace with its changes marked in the text: the old line in red, the new one in green, the changed words picked out, and a tick and a cross on each change."
+ },
+ "source-control": {
+  "width": 2880,
+  "height": 1600,
+  "features": [
+   "files.source-control"
+  ],
+  "caption": "The workspace's Git tab: a commit message box, then staged, changed and untracked files with a tick, cross or undo on each, and the branch's history below."
+ },
+ "commit-history": {
+  "width": 2320,
+  "height": 1240,
+  "features": [
+   "files.commit-history"
+  ],
+  "caption": "The History pill in the file browser: the branch's commits with their branch and tag labels, one opened to the files it changed."
+ },
+ "diff-words": {
+  "width": 2320,
+  "height": 1240,
+  "features": [
+   "git.word-diff"
+  ],
+  "caption": "The Changes pane on a reworded line: only the words that differ are highlighted."
+ },
+ "mesh-viewer": {
+  "width": 2320,
+  "height": 1240,
+  "features": [
+   "files.3d-viewer"
+  ],
+  "caption": "A 3D model opened from the file browser, on a ground grid with the axes in the corner; drag to turn it, scroll or pinch to zoom."
+ },
+ "conflict": {
+  "width": 2880,
+  "height": 1600,
+  "features": [
+   "files.save-conflict",
+   "files.offline-edits"
+  ],
+  "caption": "Save found the file changed on the computer: the dialog shows both versions and offers to keep yours, keep the computer's, save yours as a copy, or merge both."
+ },
+ "restore": {
+  "width": 2880,
+  "height": 1600,
+  "features": [
+   "sessions.restore"
+  ],
+  "caption": "After the computer restarted, the session list offers back the sessions that were open, with the folder, what each resumes and how much output was saved."
+ },
+ "custom-keys": {
+  "width": 780,
+  "height": 1120,
+  "features": [
+   "keys.custom-keys"
+  ],
+  "caption": "The bolt key on a phone's key bar opens a row of your own keys under the usual ones."
+ },
+ "new-session-folder": {
+  "width": 2320,
+  "height": 1240,
+  "features": [
+   "sessions.new-in-folder"
+  ],
+  "caption": "A new session set to start in ~/projects/webapp with Claude Code running there."
  }
 }

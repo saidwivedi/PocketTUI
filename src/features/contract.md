@@ -76,7 +76,7 @@ LOCAL_PATH_RE = /(?:^|[\s"'`(\[{<=:,])((?:~\/|\/)[^\s"'`()\[\]{}<>:;,]+)/g
 ```
 - The path must start with `/` or `~/`, at the start of a line or right after whitespace, a quote, a backtick, `(`, `[`, `{`, `<`, `=`, `:` or `,`. A bare `logo.png` or a relative `src/app.py` is not a link.
 - The path ends at whitespace, a quote, a backtick, any bracket, `<`, `>`, `:`, `;` or `,`. So `app.py:42` links only `app.py`, and a path containing spaces is cut at the first space. Trailing `. ! ? ' " $ % #` are trimmed, and a bare `/` is dropped.
-- Wrapped paths are rejoined across up to 8 rows, including continuation rows indented by up to 4 spaces (`logicalLine`, `stitchedText`).
+- Wrapped paths are rejoined across up to 8 rows, including continuation rows indented by up to 4 spaces, and the deeper-indented, `▎`-barred or short-broken continuation rows Claude Code and Codex print (`stitchAt`, used by `logicalLine` and `stitchedText`).
 - A `https?://` URL on the same row takes precedence over any path inside it.
 
 What a tap opens (`activateLink` `08-links.js:240`, `openEntry` `28-file-explorer.js:1840-1866`):
@@ -85,6 +85,7 @@ What a tap opens (`activateLink` `08-links.js:240`, `openEntry` `28-file-explore
 |---|---|
 | `.png .jpg .jpeg .gif .webp .svg .bmp .mp4 .webm .mov` (`FILES_MEDIA_RE`) | full-screen image/video viewer |
 | `.pdf` | PDF view in the docked pane (laptop) or a new browser tab (phone) |
+| `.ply .obj .stl .glb .gltf .pcd .xyz .pts .off .npy .npz` (`MESH_EXT_RE`) | 3D viewer for meshes and point clouds; an `.obj`'s `.mtl` and textures and a `.gltf`'s `.bin` are read from beside it |
 | `.md .markdown` | rendered Markdown reader (tables, task lists, `$…$`/`$$…$$` KaTeX); Edit swaps to the editor |
 | `.html .htm .xhtml` | rendered page in a new tab from a signed, sandboxed address; relative links to sibling files resolve |
 | a directory | file explorer at that folder |
