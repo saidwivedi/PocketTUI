@@ -286,7 +286,7 @@
   "show": true,
   "major": true,
   "since": "earlier",
-  "news": "A phone, tablet and laptop can use the same session at the same time."
+  "news": "A phone, tablet and laptop can use the same session at once."
  },
  {
   "id": "sessions.reconnect",
@@ -411,7 +411,7 @@
   "show": true,
   "major": true,
   "since": "0.9.350",
-  "news": "The phone key bar has a row of keys you set yourself, each sending a key sequence or a command."
+  "news": "The phone key bar has a row of keys you set yourself, each sending a key sequence or text."
  },
  {
   "id": "compose.composer",
@@ -504,7 +504,7 @@
   "show": true,
   "major": true,
   "since": "0.9.85",
-  "news": "You can attach any file from the phone, and its path is added to your message."
+  "news": "You can attach photos or documents from your phone, and their paths are added to your message."
  },
  {
   "id": "paste.desktop-files",
@@ -1478,7 +1478,7 @@
   "show": true,
   "major": true,
   "since": "earlier",
-  "news": "Text files open in an editor with syntax colours."
+  "news": "Text files open in an editor with syntax highlighting and can be saved to your computer."
  },
  {
   "id": "files.save-conflict",
@@ -1673,7 +1673,7 @@
   "show": true,
   "major": true,
   "since": "0.9.300",
-  "news": "You can stage files and commit them from the file browser."
+  "news": "You can stage, unstage and commit files from the file browser."
  },
  {
   "id": "files.workspace-inline-changes",
@@ -2172,7 +2172,7 @@
   "show": true,
   "major": true,
   "since": "0.9.113",
-  "news": "A browser pane opens pages only your computer can reach, such as dev servers and intranet sites."
+  "news": "A browser pane opens pages your computer can reach, such as dev servers and intranet sites."
  },
  {
   "id": "browser.stream",
@@ -2699,7 +2699,7 @@
   "show": true,
   "major": true,
   "since": "0.9.82",
-  "news": "One device can connect to several computers and switch between them."
+  "news": "You can pair one device with several computers, each under its own name."
  },
  {
   "id": "connect.switch-computer",
@@ -2963,7 +2963,7 @@
   "show": true,
   "major": true,
   "since": "earlier",
-  "news": "Each session shows whether it is running, waiting for you or done."
+  "news": "Each session shows whether it is working, waiting for an answer, ready for your message or idle."
  },
  {
   "id": "notify.unread",
