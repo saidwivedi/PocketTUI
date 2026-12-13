@@ -2,8 +2,9 @@
 """Render the "What PocketTUI can do" guide from src/features/{catalog,manifest}.json, contract.md
 and agent-intro.md.
 
-Writes two files into --out: index.html, the standalone page (two tabs: the
-gallery for people, the contract for agents), and features.md, the agent tab as
+Writes two files into --out: index.html, the standalone page (three tabs: the
+gallery for people, the contract for agents, and the release each headline
+feature arrived in), and features.md, the agent tab as
 Markdown, opening with the same hand-over intro as the tab. Screenshots are
 referenced as relative shots/<id>-{light,dark}.webp; the deploy copies them
 there from assets/feature_shots/ (feature_shots.mjs regenerates them)."""
@@ -11,6 +12,9 @@ import argparse
 import html
 import json
 import re
+import subprocess
+import sys
+from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -46,6 +50,11 @@ INTROS = {
     "Make it yours": "Themes, text size and keys set to your taste.",
     "Under the hood": "Diagnostics, reports and the plumbing that keeps it running.",
 }
+
+# deploy_cloudflare.sh names a release 0.9.<commit count - 151> and tags it v0.9.N.
+VERSION_BASE = "0.9"
+VERSION_OFFSET = 151
+TAG_RE = re.compile(r"tag: v0\.9\.(\d+)\b")
 
 FIG_MIN = 900  # px: below this the screenshots are not rendered at all
 
@@ -213,6 +222,25 @@ details.ref>.ref-body{display:grid;grid-template-columns:minmax(0,1fr);gap:36px}
 summary{font-family:var(--serif);font-size:18px;cursor:pointer}
 details[open] summary{margin-bottom:12px}
 .empty{color:var(--secondary)}
+.news{display:grid;grid-template-columns:minmax(0,1fr);gap:28px;max-width:760px}
+.news .lead{color:var(--secondary)}
+.rel{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.rel h2{display:flex;align-items:baseline;gap:10px;font:inherit}
+.ver{font:12px/1.6 var(--mono);color:var(--ink-2);border:1px solid var(--hair-strong);border-radius:4px;padding:0 6px;
+ min-width:calc(8ch + 14px);white-space:nowrap}
+.rel time{font:13px/1.4 var(--sans);color:var(--secondary);white-space:nowrap}
+.rel ul{list-style:none;margin:0;padding:0;display:grid}
+.rel li{border-top:1px solid var(--hair);padding:10px 0 12px;display:grid;gap:3px}
+.rel h3{font-size:16px}
+@media (min-width:900px){
+ #p-new{grid-template-columns:minmax(0,1fr)}
+ .news{max-width:none;gap:0}
+ .news .lead{padding:0 0 18px 240px}
+ .rel{grid-template-columns:200px minmax(0,720px);column-gap:40px;max-width:960px;border-top:1px solid var(--hair);padding:14px 0 18px}
+ .rel h2{flex-direction:column;align-items:flex-start;gap:4px;padding-top:1px}
+ .rel li{border-top:0;padding:0 0 12px}
+ .rel li+li{border-top:1px solid var(--hair);padding-top:10px}
+}
 footer{font:12px/1.5 var(--sans);color:var(--tertiary);max-width:1000px;margin:0 auto;padding:0 16px 32px}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);max-width:calc(100% - 32px);
  background:var(--ink);color:var(--paper);font:14px/1.4 var(--sans);padding:9px 14px;border-radius:8px;z-index:9;transition:opacity .2s}
@@ -248,7 +276,7 @@ function showTab(name){
   tabs.forEach(function(b){ var on = b.dataset.tab === name; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1;
     panel(b.dataset.tab).hidden = !on; });
 }
-function art(id, tab){ return document.getElementById(tab === 'agent' ? id + '-agent' : id); }
+function art(id, tab){ return tab === 'new' ? null : document.getElementById(tab === 'agent' ? id + '-agent' : id); }
 function select(id){
   selected = id;
   document.querySelectorAll('.sel').forEach(function(a){ a.classList.remove('sel'); });
@@ -265,6 +293,8 @@ function go(id, tab){
 }
 tabs.forEach(function(b){
   b.addEventListener('click', function(){ showTab(b.dataset.tab);
+    if (b.dataset.tab === 'new') history.replaceState(null, '', '#whats-new');
+    else if (location.hash === '#whats-new') history.replaceState(null, '', selected ? '#' + selected : location.pathname + location.search);
     var a = selected && art(selected, b.dataset.tab);
     if (a && !a.hidden) a.scrollIntoView({block: 'start'}); else scrollTo(0, 0); });
   b.addEventListener('keydown', function(e){
@@ -308,6 +338,15 @@ function filter(){
     });
     p.querySelector('.empty').hidden = total > 0;
   });
+  var pn = panel('new'), tn = 0;
+  pn.querySelectorAll('section.rel').forEach(function(sec){
+    var n = 0;
+    sec.querySelectorAll('[data-s]').forEach(function(a){
+      var hay = a.dataset.s, ok = terms.every(function(t){ return hay.indexOf(t) >= 0; });
+      a.hidden = !ok; if (ok) n++; });
+    sec.hidden = n === 0; tn += n;
+  });
+  pn.querySelector('.empty').hidden = tn > 0;
 }
 q.addEventListener('input', filter);
 // nav highlight
@@ -375,7 +414,8 @@ document.addEventListener('keydown', function(e){
 });
 // hash on load
 var h = decodeURIComponent(location.hash.slice(1));
-if (h) {
+if (h === 'whats-new') showTab('new');
+else if (h) {
   if (/-agent$/.test(h) && art(h.replace(/-agent$/, ''), 'agent')) go(h.replace(/-agent$/, ''), 'agent');
   else if (art(h, 'you')) go(h, 'you');
 }
@@ -602,7 +642,7 @@ def notes(r):
     return out
 
 
-def all_md(order, recs):
+def all_md(order, recs, since=None, rel=None):
     out = ["## Everything PocketTUI can do"]
     for g in order:
         lines = []
@@ -611,6 +651,8 @@ def all_md(order, recs):
                 continue
             t = "- **%s** — %s Where: %s." % (r["title"], r["outcome"], r["where"])
             rest = notes(r) + (["Needs server feature `%s`." % r["needs"]] if r["needs"] else [])
+            if since and r["id"] in since:
+                rest.append("Since: %s." % since_label(since[r["id"]], rel))
             lines.append(" ".join([t] + rest))
         out.append("### %s\n\n%s" % (g, "\n".join(lines)))
     return "\n\n".join(out)
@@ -635,8 +677,104 @@ def all_html(order, recs):
     return "".join(out) + "</div>"
 
 
-def build(recs, contract_md, man, gains_md):
+# ---- releases ----
+
+def git(*args):
+    """stdout of a git command in this checkout, or None (no git, not a repo, a public tarball)."""
+    try:
+        return subprocess.run(["git", "-C", str(HERE)] + list(args), capture_output=True, text=True,
+                              timeout=60, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def release_dates():
+    """{N: "YYYY-MM-DD"} for every v0.9.N tag, dated by the tagged commit; {} without git or tags."""
+    out = git("log", "--no-walk=unsorted", "--tags=v0.9.*", "--format=%ad%x09%D", "--date=short") or ""
+    dates = {}
+    for line in out.splitlines():
+        day, _, refs = line.partition("\t")
+        for m in TAG_RE.finditer(refs):
+            dates[int(m.group(1))] = day
+    return dates
+
+
+def first_release(sha, lowest):
+    """The since value of the first v0.9 tag containing sha, or None when no tag holds it yet."""
+    names = (git("tag", "--list", "v0.9.*", "--contains", sha) or "").split()
+    tags = [int(t.rsplit(".", 1)[1]) for t in names if re.fullmatch(r"v0\.9\.\d+", t)]
+    if not tags:
+        return None
+    return "earlier" if min(tags) == lowest else "%s.%d" % (VERSION_BASE, min(tags))
+
+
+def auto_since(rid, lowest):
+    """A major record without `since`: the first release holding the commit that added its id to the
+    catalogue, else the version this checkout would deploy as now. None without git."""
+    log = git("log", "--reverse", "--format=%H", "-S", '"id": "%s"' % rid, "--", "src/features/catalog.json")
+    if log is None:
+        return None
+    if log.split():
+        since = first_release(log.split()[0], lowest)
+        if since:
+            return since
+    count = git("rev-list", "--count", "HEAD")
+    return "%s.%d" % (VERSION_BASE, int(count) - VERSION_OFFSET) if count else None
+
+
+def releases(recs):
+    """-> {"since": {id: "0.9.N" | "earlier"}, "dates": {N: "YYYY-MM-DD"}, "earlier": block label}.
+    The lowest v0.9 tag re-tagged the history from before releases were numbered this way, so what it
+    holds is "earlier", under the next tag's name."""
+    dates = release_dates()
+    nums = sorted(dates)
+    lowest = nums[0] if nums else None
+    since = {}
+    for r in recs:
+        s = r.get("since")
+        if r.get("major") and not s:
+            s = auto_since(r["id"], lowest)
+            if not s:
+                print("warning: %s is major but has no since, and git cannot tell" % r["id"], file=sys.stderr)
+        if not s:
+            continue
+        if s != "earlier" and nums and int(s.split(".")[-1]) not in dates:
+            print("warning: %s since %s, but there is no tag v%s" % (r["id"], s, s), file=sys.stderr)
+        since[r["id"]] = s
+    label = "Before v%s.%d" % (VERSION_BASE, nums[1]) if len(nums) > 1 else "Earlier"
+    return {"since": since, "dates": dates, "earlier": label}
+
+
+def since_label(s, rel):
+    return rel["earlier"] if s == "earlier" else "v" + s
+
+
+def news_html(recs, rel):
+    """The What's new tab: releases newest first, each with the headline features it brought."""
+    blocks = {}
+    for r in recs:
+        s = rel["since"].get(r["id"])
+        if r.get("major") and s:
+            blocks.setdefault(s, []).append(r)
+    order = sorted(blocks, key=lambda s: -1 if s == "earlier" else int(s.split(".")[-1]), reverse=True)
+    out = ['<div class="news"><p class="lead">The release each feature arrived in.</p>']
+    for s in order:
+        day = None if s == "earlier" else rel["dates"].get(int(s.split(".")[-1]))
+        when = ""
+        if day:
+            d = date.fromisoformat(day)
+            when = '<time datetime="%s">%d %s %d</time>' % (day, d.day, d.strftime("%b"), d.year)
+        items = "".join('<li data-s="%s"><h3>%s</h3><p class="oc">%s</p></li>' % (
+            search_text(r, False), e(r["title"]), e(r["outcome"])) for r in blocks[s])
+        out.append('<section class="rel"><h2><span class="ver">%s</span>%s</h2><ul>%s</ul></section>'
+                   % (e(since_label(s, rel)), when, items))
+    out.append('<p class="empty" hidden>Nothing matches.</p></div>')
+    return "".join(out)
+
+
+def build(recs, contract_md, man, gains_md, rel=None):
     """-> (page body, the agent tab as Markdown)."""
+    rel = rel or {"since": {}, "dates": {}, "earlier": "Earlier"}
     order = []
     for r in recs:
         if r["group"] not in order:
@@ -663,7 +801,7 @@ def build(recs, contract_md, man, gains_md):
             '<a href="features.md" target="_blank" rel="noopener">pockettui.com/features/features.md</a>.</span></div>']
     agent = [all_html(order, recs),
              '<div class="guide"><h2>How to work with PocketTUI</h2>%s</div>' % md_html(guide_md, shift=1)]
-    md_out = [intro_md(), all_md(order, recs), gains_md.strip(), "# How to work with PocketTUI", guide_md]
+    md_out = [intro_md(), all_md(order, recs, rel["since"], rel), gains_md.strip(), "# How to work with PocketTUI", guide_md]
     agent_groups = []
     for g in order:
         rs = [r for r in by_group[g] if r["agent"]]
@@ -697,11 +835,13 @@ def build(recs, contract_md, man, gains_md):
         '<div class="tabs" role="tablist">'
         '<button type="button" role="tab" data-tab="you" aria-controls="p-you" aria-selected="true">For you</button>'
         '<button type="button" role="tab" data-tab="agent" aria-controls="p-agent" aria-selected="false" tabindex="-1">For your agent</button>'
+        '<button type="button" role="tab" data-tab="new" aria-controls="p-new" aria-selected="false" tabindex="-1">What&rsquo;s new</button>'
         '</div><button type="button" class="close" aria-label="Close" hidden>%s</button></div>' % close_svg,
         '<input id="q" type="search" autocomplete="off" placeholder="Search %d things…" aria-label="Search features"></div>' % sum(n for _, n in you_groups),
         '<div class="panel" id="p-you" role="tabpanel">%s<div class="main">%s</div></div>' % (nav_html(you_groups, ""), "".join(you)),
         '<div class="panel" id="p-agent" role="tabpanel" hidden>%s<div class="main agent-main">%s</div></div>' % (
             nav_html(agent_groups, "-agent"), "".join(agent)),
+        '<div class="panel" id="p-new" role="tabpanel" hidden><div class="main">%s</div></div>' % news_html(recs, rel),
         '<footer>Rendered from catalog.json, %d features.</footer>' % len(recs),
         '<div id="toast" role="status" hidden></div>',
         '<div id="lb" role="dialog" aria-modal="true" aria-label="Screenshot" hidden>'
@@ -769,7 +909,7 @@ def main():
     recs = json.loads(Path(a.catalog).read_text(encoding="utf-8"))
     man = json.loads(Path(a.manifest).read_text(encoding="utf-8"))
     frag, md = build(recs, Path(a.contract).read_text(encoding="utf-8"), man,
-                     Path(a.intro).read_text(encoding="utf-8"))
+                     Path(a.intro).read_text(encoding="utf-8"), releases(recs))
     out.mkdir(parents=True, exist_ok=True)
     for name, text in (("index.html", standalone(frag)), ("features.md", md)):
         (out / name).write_text(text, encoding="utf-8")

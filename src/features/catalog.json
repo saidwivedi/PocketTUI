@@ -20,7 +20,8 @@
    "app.py:704-733"
   ],
   "shot": "rail-states",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "sessions.row-title",
@@ -42,7 +43,8 @@
    "app.py:713-718"
   ],
   "shot": "rail-states",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "sessions.refresh",
@@ -60,7 +62,8 @@
    "src/mobile/js/06-session-list.js:134-183,537"
   ],
   "shot": "rail-states",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "sessions.new",
@@ -82,7 +85,8 @@
    "app.py:3135-3171"
   ],
   "shot": "new-session",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "sessions.new-in-folder",
@@ -104,7 +108,9 @@
    "app.py:3355-3544"
   ],
   "shot": "new-session-folder",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.346"
  },
  {
   "id": "sessions.new-shortcut",
@@ -124,7 +130,8 @@
    "src/mobile/index.src.html:1399-1401"
   ],
   "shot": "new-session-key",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "sessions.jump-shortcut",
@@ -144,7 +151,8 @@
    "src/mobile/index.src.html:1396-1398"
   ],
   "shot": "rail-states",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "sessions.rename-alias",
@@ -167,7 +175,8 @@
    "app.py:1633-1682"
   ],
   "shot": "session-sheet",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "sessions.reorder",
@@ -185,7 +194,9 @@
    "app.py:1640-1664"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": true,
+  "since": "0.9.198"
  },
  {
   "id": "sessions.hide-list",
@@ -202,7 +213,8 @@
    "src/mobile/js/31-wide-layout.js:108-180"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "sessions.restore",
@@ -220,7 +232,9 @@
    "app.py:12249-12854"
   ],
   "shot": "restore",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.311"
  },
  {
   "id": "sessions.kill",
@@ -242,7 +256,8 @@
    "app.py:1606-1630"
   ],
   "shot": "session-sheet",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "sessions.multi-device",
@@ -265,7 +280,9 @@
    "app.py:9813-9849"
   ],
   "shot": "rail-states",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "earlier"
  },
  {
   "id": "sessions.reconnect",
@@ -285,7 +302,8 @@
    "app.py:9889-9952"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "sessions.pane-memory",
@@ -304,7 +322,8 @@
    "src/mobile/js/26-side-pane.js:260"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "sessions.scrollback-search",
@@ -325,7 +344,9 @@
    "app.py:5144-5194"
   ],
   "shot": "search",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.43"
  },
  {
   "id": "keys.key-bar",
@@ -342,7 +363,9 @@
    "src/mobile/js/17-key-bar.js:1-89"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "earlier"
  },
  {
   "id": "keys.swipe-alternates",
@@ -359,7 +382,8 @@
    "src/mobile/js/17-key-bar.js:14-73"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "keys.custom-keys",
@@ -378,7 +402,9 @@
    "src/mobile/index.src.html:1813-1864"
   ],
   "shot": "custom-keys",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.350"
  },
  {
   "id": "compose.composer",
@@ -399,7 +425,9 @@
    "src/mobile/js/17-key-bar.js:91-386"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.85"
  },
  {
   "id": "compose.paste-routing",
@@ -416,7 +444,8 @@
    "src/mobile/js/17-key-bar.js:124-137"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "paste.image",
@@ -439,7 +468,9 @@
    "app.py:8707-8757"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "earlier"
  },
  {
   "id": "paste.attach-file",
@@ -461,7 +492,9 @@
    "app.py:8768-8839"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.85"
  },
  {
   "id": "paste.desktop-files",
@@ -480,7 +513,8 @@
    "src/mobile/js/32-image-paste.js:136-190"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "gestures.edge-swipe-back",
@@ -497,7 +531,8 @@
    "src/mobile/js/20-edge-swipe.js:1-57"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "gestures.flick-scroll",
@@ -514,7 +549,8 @@
    "src/mobile/js/22-drag-scroll.js:1-178"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "gestures.long-press-select",
@@ -531,7 +567,8 @@
    "src/mobile/js/23-long-press-select.js:1-398"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "gestures.long-press-paste",
@@ -548,7 +585,8 @@
    "src/mobile/js/23-long-press-select.js:296-317,356-370"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "gestures.pinch-font",
@@ -566,7 +604,8 @@
    "src/mobile/js/07-terminal.js:103-127"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "terminal.shift-enter",
@@ -585,7 +624,8 @@
    "src/mobile/js/07-terminal.js:129-147"
   ],
   "shot": "rail-shortcuts",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "terminal.copy-shortcut",
@@ -604,7 +644,8 @@
    "src/mobile/js/07-terminal.js:169-192"
   ],
   "shot": "rail-shortcuts",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "terminal.ctrl-c-copy",
@@ -623,7 +664,8 @@
    "src/mobile/js/07-terminal.js:169-192"
   ],
   "shot": "rail-shortcuts",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "terminal.drag-select",
@@ -642,7 +684,8 @@
    "src/mobile/js/07-terminal.js:248-310"
   ],
   "shot": "rail-shortcuts",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "terminal.right-click-copy",
@@ -661,7 +704,8 @@
    "src/mobile/js/07-terminal.js:289-309"
   ],
   "shot": "rail-shortcuts",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "terminal.keyboard-fit",
@@ -681,7 +725,8 @@
    "src/mobile/js/25-keyboard-geometry.js:1-315"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "dictation.dictate",
@@ -700,7 +745,9 @@
    "src/mobile/js/17-key-bar.js:44-45"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "earlier"
  },
  {
   "id": "dictation.resolver",
@@ -718,7 +765,8 @@
    "app.py:2875-2935"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "dictation.engine",
@@ -737,7 +785,8 @@
    "app.py:2836-2849"
   ],
   "shot": "settings-dictation",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "dictation.learned",
@@ -757,7 +806,8 @@
    "app.py:3080-3132"
   ],
   "shot": "settings-dictation",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "dictation.phone-dictation",
@@ -774,7 +824,8 @@
    "src/mobile/js/18-speech-recognition.js:1-127"
   ],
   "shot": "settings-dictation",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "dictation.auto-fallback",
@@ -792,7 +843,8 @@
    "src/mobile/js/05-settings.js:519-539"
   ],
   "shot": "settings-dictation",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "dictation.retry",
@@ -809,7 +861,8 @@
    "src/mobile/js/19-voice-capture.js:1192-1226,1293-1361"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "dictation.level",
@@ -826,7 +879,8 @@
    "src/mobile/js/19-voice-capture.js:206-230,469-531"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "dictation.wake-lock",
@@ -843,7 +897,8 @@
    "src/mobile/js/19-voice-capture.js:236-290"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "dictation.stop-watchdog",
@@ -863,7 +918,8 @@
    "src/mobile/js/19-voice-capture.js:975-1012"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "dictation.setup-engines",
@@ -885,7 +941,8 @@
    "install.sh:1928-2143"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "files.explorer",
@@ -904,7 +961,9 @@
    "app.py:3684-3731"
   ],
   "shot": "explorer",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "earlier"
  },
  {
   "id": "links.paths",
@@ -927,7 +986,9 @@
    "src/mobile/js/28-file-explorer.js:1840-1866"
   ],
   "shot": "key-pill",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.28"
  },
  {
   "id": "links.media-paths",
@@ -950,7 +1011,8 @@
    "app.py:4180-4209"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "files.media-viewer",
@@ -968,7 +1030,8 @@
    "src/mobile/js/08-links.js:410-616"
   ],
   "shot": "viewer",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "files.3d-viewer",
@@ -990,7 +1053,9 @@
    "src/mobile/js/08-links.js:467-474"
   ],
   "shot": "mesh-viewer",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.251"
  },
  {
   "id": "files.pdf",
@@ -1008,7 +1073,9 @@
    "src/mobile/js/08-links.js:416-420"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.128"
  },
  {
   "id": "files.follow-cwd",
@@ -1032,7 +1099,8 @@
    "app.py:788-831"
   ],
   "shot": "explorer",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "files.remote-cwd",
@@ -1055,7 +1123,8 @@
    "app.py:3307-3325"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "files.view-sort",
@@ -1073,7 +1142,8 @@
    "src/mobile/js/28-file-explorer.js:1635-1660"
   ],
   "shot": "explorer-view-menu",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "files.thumbnails",
@@ -1093,7 +1163,9 @@
    "app.py:1380-1464"
   ],
   "shot": "explorer-grid",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.112"
  },
  {
   "id": "files.branch-browse",
@@ -1112,7 +1184,9 @@
    "app.py:4780-4845"
   ],
   "shot": "explorer-branch",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.56"
  },
  {
   "id": "files.path-bar",
@@ -1129,7 +1203,8 @@
    "src/mobile/js/28-file-explorer.js:1215-1400"
   ],
   "shot": "explorer-path",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "files.new",
@@ -1147,7 +1222,8 @@
    "app.py:3818-3833"
   ],
   "shot": "explorer-add",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "files.rename",
@@ -1164,7 +1240,8 @@
    "app.py:3834-3856"
   ],
   "shot": "explorer-actions",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "files.delete",
@@ -1181,7 +1258,8 @@
    "app.py:3857-3884"
   ],
   "shot": "explorer-actions",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "files.upload",
@@ -1199,7 +1277,8 @@
    "app.py:3885-3922"
   ],
   "shot": "explorer-add",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "files.drop-upload",
@@ -1218,7 +1297,9 @@
    "app.py:3885-3922"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": true,
+  "since": "0.9.105"
  },
  {
   "id": "files.folder-upload",
@@ -1239,7 +1320,9 @@
    "app.py:3893-3946"
   ],
   "shot": "explorer-add",
-  "show": false
+  "show": false,
+  "major": true,
+  "since": "0.9.196"
  },
  {
   "id": "files.drag-move",
@@ -1258,7 +1341,8 @@
    "app.py:3834-3856"
   ],
   "shot": "explorer-drag",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "files.download",
@@ -1275,7 +1359,8 @@
    "app.py:4058-4179"
   ],
   "shot": "explorer-actions",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "files.download-folder",
@@ -1293,7 +1378,9 @@
    "app.py:1380-1464"
   ],
   "shot": "explorer-actions",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.167"
  },
  {
   "id": "files.pull-refresh",
@@ -1310,7 +1397,8 @@
    "src/mobile/js/28-file-explorer.js:2370-2382"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "files.swipe-back",
@@ -1330,7 +1418,8 @@
    "src/mobile/js/28-file-explorer.js:284"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "files.two-explorers-sync",
@@ -1347,7 +1436,8 @@
    "src/mobile/js/28-file-explorer.js:2441"
   ],
   "shot": "two-explorers",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "files.editor",
@@ -1365,7 +1455,9 @@
    "app.py:3732-3817"
   ],
   "shot": "editor",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "earlier"
  },
  {
   "id": "files.save-conflict",
@@ -1387,7 +1479,8 @@
    "src/mobile/js/51-drafts.js:1176-1330"
   ],
   "shot": "conflict",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "files.offline-edits",
@@ -1404,7 +1497,9 @@
    "src/mobile/js/51-drafts.js:1-1697"
   ],
   "shot": "conflict",
-  "show": false
+  "show": false,
+  "major": true,
+  "since": "0.9.333"
  },
  {
   "id": "files.wrap",
@@ -1421,7 +1516,8 @@
    "src/mobile/js/29-editor.js:490-494"
   ],
   "shot": "editor",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "files.markdown",
@@ -1444,7 +1540,9 @@
    "src/mobile/js/33-md-reader.js:624-632"
   ],
   "shot": "markdown",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "earlier"
  },
  {
   "id": "files.docked-views",
@@ -1461,7 +1559,8 @@
    "src/mobile/js/28-file-explorer.js:406"
   ],
   "shot": "editor",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "files.workspace",
@@ -1479,7 +1578,9 @@
    "src/mobile/js/28-file-explorer.js:645-672"
   ],
   "shot": "workspace",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.251"
  },
  {
   "id": "files.git-badges",
@@ -1497,7 +1598,8 @@
    "app.py:5064-5098"
   ],
   "shot": "git-badges",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "files.commit-history",
@@ -1516,7 +1618,9 @@
    "app.py:5279-5425"
   ],
   "shot": "commit-history",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.300"
  },
  {
   "id": "files.source-control",
@@ -1541,7 +1645,9 @@
    "app.py:5746-5870"
   ],
   "shot": "source-control",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.300"
  },
  {
   "id": "files.workspace-inline-changes",
@@ -1560,7 +1666,8 @@
    "app.py:3624-3655"
   ],
   "shot": "inline-changes",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "files.human-code",
@@ -1578,7 +1685,9 @@
    "app.py:5288-5330"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": true,
+  "since": "0.9.283"
  },
  {
   "id": "git.pane",
@@ -1604,7 +1713,9 @@
    "app.py:4846-4933"
   ],
   "shot": "diff",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.26"
  },
  {
   "id": "git.tracked-untracked",
@@ -1621,7 +1732,8 @@
    "app.py:4741-4779"
   ],
   "shot": "diff-untracked",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "git.stage-file",
@@ -1638,7 +1750,8 @@
    "app.py:4934-5002"
   ],
   "shot": "diff",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "git.discard-file",
@@ -1655,7 +1768,8 @@
    "app.py:4934-5002"
   ],
   "shot": "diff",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "git.block-actions",
@@ -1673,7 +1787,8 @@
    "app.py:4934-5002"
   ],
   "shot": "diff",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "git.word-diff",
@@ -1691,7 +1806,8 @@
    "src/mobile/js/37-git-diff.js:288-330"
   ],
   "shot": "diff-words",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "git.undo-revert",
@@ -1708,7 +1824,8 @@
    "src/mobile/js/37-git-diff.js:793-798"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "git.resize-list",
@@ -1727,7 +1844,8 @@
    "src/mobile/js/37-git-diff.js:350"
   ],
   "shot": "diff",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "panes.side-column",
@@ -1745,7 +1863,9 @@
    "src/mobile/js/26-side-pane.js:13"
   ],
   "shot": "explorer",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.42"
  },
  {
   "id": "panes.two-stacked",
@@ -1762,7 +1882,9 @@
    "src/mobile/js/26-side-pane.js:178"
   ],
   "shot": "two-panes",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.133"
  },
  {
   "id": "panes.same-type-twice",
@@ -1782,7 +1904,8 @@
    "src/mobile/js/37-git-diff.js:1000"
   ],
   "shot": "two-explorers",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "panes.resize-column",
@@ -1801,7 +1924,8 @@
    "src/mobile/js/26-side-pane.js:493"
   ],
   "shot": "two-panes",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "panes.resize-rows",
@@ -1820,7 +1944,8 @@
    "src/mobile/js/26-side-pane.js:522"
   ],
   "shot": "two-panes",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "panes.swap",
@@ -1837,7 +1962,8 @@
    "src/mobile/js/26-side-pane.js:273"
   ],
   "shot": "two-panes",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "panes.expand",
@@ -1855,7 +1981,8 @@
    "src/mobile/js/28-file-explorer.js:648"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "panes.more-menu",
@@ -1873,7 +2000,8 @@
    "src/mobile/js/26-side-pane.js:445"
   ],
   "shot": "explorer-more",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "panes.focused-toggle",
@@ -1891,7 +2019,8 @@
    "src/mobile/js/26-side-pane.js:110"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "links.urls",
@@ -1913,7 +2042,8 @@
    "src/mobile/js/08-links.js:396-408"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "links.localhost-relay",
@@ -1935,7 +2065,9 @@
    "app.py:5352-5454"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.104"
  },
  {
   "id": "links.wide-to-pane",
@@ -1958,7 +2090,8 @@
    "src/mobile/js/08-links.js:240-248,320-340"
   ],
   "shot": "browser",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "preview.html-file",
@@ -1980,7 +2113,9 @@
    "app.py:4504-4562"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.2"
  },
  {
   "id": "browser.open",
@@ -2002,7 +2137,9 @@
    "app.py:8183-8397"
   ],
   "shot": "browser",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.113"
  },
  {
   "id": "browser.stream",
@@ -2028,7 +2165,9 @@
    "chromium.py"
   ],
   "shot": "browser",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.152"
  },
  {
   "id": "browser.local-network",
@@ -2045,7 +2184,8 @@
    "app.py:7873-7901"
   ],
   "shot": "browser",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.tabs",
@@ -2064,7 +2204,8 @@
    "src/mobile/js/42-browser.js"
   ],
   "shot": "browser",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.bookmarks",
@@ -2081,7 +2222,8 @@
    "app.py:8033-8065"
   ],
   "shot": "browser",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.zoom",
@@ -2100,7 +2242,8 @@
    "src/mobile/js/42-browser.js:1932-2045"
   ],
   "shot": "browser-more",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.open-outside",
@@ -2120,7 +2263,8 @@
    "app.py:8398-8452"
   ],
   "shot": "browser",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.address-search",
@@ -2141,7 +2285,8 @@
    "src/mobile/js/42-browser.js:1626"
   ],
   "shot": "browser",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.hint-bar",
@@ -2160,7 +2305,8 @@
    "src/mobile/js/42-browser.js"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.auto-handoff",
@@ -2180,7 +2326,8 @@
    "app.py:7873-8402"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.basic-auth",
@@ -2199,7 +2346,8 @@
    "app.py:9120-9200"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.pdf",
@@ -2219,7 +2367,8 @@
    "src/mobile/js/42-browser.js:1692-1720"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.stream-copy-paste",
@@ -2238,7 +2387,8 @@
    "src/mobile/js/43-full-browser.js:934-991"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.stream-dialogs",
@@ -2258,7 +2408,8 @@
    "src/mobile/js/42-browser.js:2958"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.stream-upload",
@@ -2278,7 +2429,8 @@
    "app.py:8165-8182"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.stream-downloads",
@@ -2297,7 +2449,8 @@
    "src/mobile/js/42-browser.js:405"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.stream-all",
@@ -2318,7 +2471,8 @@
    "src/mobile/js/42-browser.js:305-330"
   ],
   "shot": "settings-browser",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "browser.clear-data",
@@ -2340,7 +2494,8 @@
    "app.py:8094-8127"
   ],
   "shot": "settings-browser",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "connect.first-run",
@@ -2358,7 +2513,8 @@
    "src/mobile/index.src.html:1158-1201"
   ],
   "shot": "first-run",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "connect.install-tailscale",
@@ -2378,7 +2534,8 @@
    "install.sh:2494-2531"
   ],
   "shot": "first-run",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "connect.install-lan",
@@ -2397,7 +2554,9 @@
    "install.sh:2345-2400"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "earlier"
  },
  {
   "id": "connect.pairing-code",
@@ -2422,7 +2581,8 @@
    "install.sh:1265-1298"
   ],
   "shot": "settings-connection",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "connect.code-forgiving",
@@ -2440,7 +2600,8 @@
    "app.py:175-188"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "connect.port-field",
@@ -2458,7 +2619,8 @@
    "src/mobile/index.src.html:1242-1244"
   ],
   "shot": "settings-connection",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "connect.pair-qr",
@@ -2478,7 +2640,9 @@
    "src/mobile/js/40-profiles.js:305-322"
   ],
   "shot": "settings-pair",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "earlier"
  },
  {
   "id": "connect.add-computer",
@@ -2496,7 +2660,9 @@
    "src/mobile/index.src.html:1217-1224"
   ],
   "shot": "settings-connection",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.82"
  },
  {
   "id": "connect.switch-computer",
@@ -2514,7 +2680,8 @@
    "src/mobile/js/40-profiles.js:87-121,269-271"
   ],
   "shot": "settings-connection",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "connect.rename-computer",
@@ -2532,7 +2699,8 @@
    "src/mobile/js/05-settings.js:389,404,419"
   ],
   "shot": "settings-connection",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "connect.forget-computer",
@@ -2550,7 +2718,8 @@
    "src/mobile/js/40-profiles.js:60-81,283-303"
   ],
   "shot": "settings-connection",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "connect.device-name",
@@ -2568,7 +2737,8 @@
    "src/mobile/js/02-debug-log.js:457-466"
   ],
   "shot": "settings-connection",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "connect.version",
@@ -2590,7 +2760,8 @@
    "app.py:1465-1492"
   ],
   "shot": "settings-about",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "connect.update",
@@ -2613,7 +2784,9 @@
    "app.py:3227-3302"
   ],
   "shot": "settings-about",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.18"
  },
  {
   "id": "connect.update-resume",
@@ -2631,7 +2804,8 @@
    "app.py:3279-3302"
   ],
   "shot": "update-failed",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "connect.type-it",
@@ -2654,7 +2828,8 @@
    "app.py:3174-3224"
   ],
   "shot": "update-failed",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "connect.cli",
@@ -2676,7 +2851,8 @@
    "install.sh:960-980"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "connect.service",
@@ -2699,7 +2875,8 @@
    "install.sh:1588-1593"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "connect.desktop-app",
@@ -2718,7 +2895,9 @@
    "src/mobile/js/46-desktop-browser.js"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": true,
+  "since": "0.9.237"
  },
  {
   "id": "notify.state-badges",
@@ -2742,7 +2921,9 @@
    "src/mobile/js/06-session-list.js:134-347"
   ],
   "shot": "rail-states",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "earlier"
  },
  {
   "id": "notify.unread",
@@ -2759,7 +2940,8 @@
    "src/mobile/js/06-session-list.js:38-123"
   ],
   "shot": "rail-states",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "notify.bell-toggle",
@@ -2782,7 +2964,8 @@
    "app.py:11132-11160"
   ],
   "shot": "rail-states",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "notify.push",
@@ -2806,7 +2989,9 @@
    "app.py:11061-11129"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "earlier"
  },
  {
   "id": "notify.ntfy",
@@ -2828,7 +3013,8 @@
    "app.py:11081"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "notify.deep-link",
@@ -2845,7 +3031,8 @@
    "src/mobile/js/30-notify.js:156-253"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "notify.a2hs-hint",
@@ -2866,7 +3053,8 @@
    "src/mobile/js/03-a2hs-hint.js:8-17"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "theme.app-theme",
@@ -2884,7 +3072,8 @@
    "src/mobile/index.src.html:1332-1337"
   ],
   "shot": "theme-menu",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "theme.palettes",
@@ -2902,7 +3091,9 @@
    "src/mobile/js/07-terminal.js:1-98"
   ],
   "shot": "settings-appearance",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.99"
  },
  {
   "id": "theme.import",
@@ -2920,7 +3111,9 @@
    "src/mobile/index.src.html:1350-1360"
   ],
   "shot": "settings-appearance",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.99"
  },
  {
   "id": "theme.min-contrast",
@@ -2937,7 +3130,8 @@
    "src/mobile/js/07-terminal.js:204-210"
   ],
   "shot": "settings-appearance",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "keys.text-size",
@@ -2957,7 +3151,8 @@
    "src/mobile/index.src.html:1371-1393"
   ],
   "shot": "settings-keys",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "keys.alt-toggle",
@@ -2975,7 +3170,8 @@
    "src/mobile/index.src.html:1367-1370"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "keys.shortcut-list",
@@ -2995,7 +3191,8 @@
    "src/mobile/js/34-shortcuts.js:51-104"
   ],
   "shot": "rail-shortcuts",
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "editor.vim",
@@ -3018,7 +3215,9 @@
    "src/mobile/js/29-editor.js:186-200"
   ],
   "shot": "editor",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "earlier"
  },
  {
   "id": "hood.privacy-direct",
@@ -3039,7 +3238,8 @@
    "app.py:12013-12104"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "hood.capabilities",
@@ -3061,7 +3261,8 @@
    "app.py:1465-1492"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "hood.well-known",
@@ -3082,7 +3283,8 @@
    "app.py:1270-1285"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "hood.debug-log",
@@ -3100,7 +3302,8 @@
    "src/mobile/index.src.html:1471-1472"
   ],
   "shot": "settings-about",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "hood.debug-mirror",
@@ -3122,7 +3325,8 @@
    "app.py:8849-8868"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "hood.sw-click-log",
@@ -3139,7 +3343,8 @@
    "src/mobile/js/30-notify.js:234-248"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "hood.report",
@@ -3158,7 +3363,9 @@
    "src/mobile/js/17-key-bar.js:66-71"
   ],
   "shot": "report",
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "0.9.10"
  },
  {
   "id": "hood.report-diagnostics",
@@ -3175,7 +3382,8 @@
    "src/mobile/js/35-report.js:88-148"
   ],
   "shot": "report",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "hood.about",
@@ -3192,7 +3400,8 @@
    "src/mobile/index.src.html:1461-1468"
   ],
   "shot": "settings-about",
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "hood.demo",
@@ -3211,7 +3420,9 @@
    "cloudflare_build/_redirects:1"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": true,
+  "since": "earlier"
  },
  {
   "id": "hood.pwa",
@@ -3234,7 +3445,8 @@
    "src/mobile/js/05-settings.js:160-168"
   ],
   "shot": null,
-  "show": true
+  "show": true,
+  "major": false
  },
  {
   "id": "hood.self-served",
@@ -3252,7 +3464,8 @@
    "build_mobile.py"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "hood.webgl",
@@ -3269,7 +3482,8 @@
    "src/mobile/js/07-terminal.js:235-246"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  },
  {
   "id": "hood.voice-corpus",
@@ -3291,6 +3505,7 @@
    "app.py:2729-2771"
   ],
   "shot": null,
-  "show": false
+  "show": false,
+  "major": false
  }
 ]
