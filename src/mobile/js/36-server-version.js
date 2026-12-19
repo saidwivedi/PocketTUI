@@ -75,21 +75,64 @@ const UPDATE_ROLLED_BACK = "Update failed and was rolled back. Open the pockettu
 // "did that update work" is a question asked long afterwards.
 let updateFailed = false;
 
+// The ask in flight, and the profile generation and address it was made for: a
+// second caller for the same computer shares it, and one for a computer
+// switched to (or re-pointed in Settings) since starts its own rather than
+// waiting on the machine that was left.
+let versionAsk = null;
+let versionAskGen = -1;
+let versionAskURL = "";
+// When the last ask started, and when and from which address the server last
+// answered one; 0 for an answer, or an answer from an address other than the
+// one in force, is "not yet heard from this computer", which is what the
+// re-asks below look for. Settings can re-point a profile without a switch,
+// and an unpaired app's ask is answered by the static host. A server too old
+// to send a map answers all the same, so it is not asked again for want of one.
+let versionAskedAt = 0;
+let versionAnsweredAt = 0;
+let versionAnsweredURL = "";
+// An answer older than this is re-asked when the app comes back to the
+// foreground: the computer may have been updated while the phone was away.
+const VERSION_STALE_MS = 60000;
+// And no closer together than this from the foreground, however often the app
+// is flicked away and back.
+const VERSION_FOREGROUND_GAP_MS = 10000;
+
 // Ask the computer what it is and what it can do. Any failure leaves the last
 // answer standing: a dropped tailnet is not news about the server's build.
-async function fetchServerVersion() {
-  if (demoMode) return;
+function fetchServerVersion() {
+  // The demo talks to no computer. An unpaired app still asks: on a first run
+  // served by the server itself, the answer fills the Settings version row.
+  if (demoMode) return Promise.resolve();
+  if (versionAsk && versionAskGen === profileGen && versionAskURL === apiURL("")) return versionAsk;
+  const ask = askServerVersion().finally(() => {
+    if (versionAsk === ask) versionAsk = null;
+  });
+  versionAsk = ask;
+  versionAskGen = profileGen;
+  versionAskURL = apiURL("");
+  versionAskedAt = Date.now();
+  return ask;
+}
+
+async function askServerVersion() {
   // Which computer is being asked. A switch retires the generation, and the
   // build and capabilities of the machine that was left must not be written
   // down as the new one's.
   const pgen = profileGen;
+  const at = apiURL("");
+  const startWas = newStartOn();
   try {
     const r = await fetch(apiURL("api/version"), {
       cache: "no-store", headers: authHeaders(),
     });
+    // A server from before this route is reachable and has said all it will:
+    // asking it again on every list load would be a request per poll forever.
+    if (r.status === 404 && pgen === profileGen) noteVersionAnswer(at);
     if (!r.ok) return;
     const d = await r.json();
     if (pgen !== profileGen) return;
+    noteVersionAnswer(at);
     serverVersion = typeof d.version === "string" ? d.version : "";
     serverCaps = d.capabilities && typeof d.capabilities === "object" ? d.capabilities : null;
     // The one answer that is about the profile rather than the build. A server
@@ -110,9 +153,42 @@ async function fetchServerVersion() {
   syncScCap();
   syncThumbsCap();
   syncBrowseCap();
+  // A New-session sheet opened before the answer came is still the name-only
+  // form; it takes its Folder and Start with rows now, around whatever has
+  // been typed into the name field.
+  syncNewStart();
+  if (!startWas && newStartOn() && $("sheet-new").classList.contains("show")) loadNewOpts();
   syncPairCard();
   syncRestoreCard();
 }
+
+function noteVersionAnswer(at) {
+  versionAnsweredAt = Date.now();
+  versionAnsweredURL = at;
+}
+
+// Whether the computer at the address in force has answered an ask.
+function versionAnswered() {
+  return !!versionAnsweredAt && versionAnsweredURL === apiURL("");
+}
+
+// The moments that say the computer is reachable, or may be again, ask once
+// more if it has not answered yet. A first ask that died with the tailnet
+// still down would otherwise leave every capability unknown for the life of
+// the page, and the features gated on one (hasCapStrict) absent with it.
+function askVersionIfUnknown() {
+  if (versionAnswered() || demoApiOn()) return;
+  fetchServerVersion();
+}
+
+// Back in the foreground: ask if nothing has answered yet, or if the answer
+// is old enough that the computer may have been updated in the meantime.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || demoApiOn()) return;
+  if (Date.now() - versionAskedAt < VERSION_FOREGROUND_GAP_MS) return;
+  if (versionAnswered() && Date.now() - versionAnsweredAt < VERSION_STALE_MS) return;
+  fetchServerVersion();
+});
 
 // Everything this block knows about the computer it was describing, dropped for
 // the one being switched to: an install being watched is that machine's, and so
@@ -121,6 +197,7 @@ async function fetchServerVersion() {
 function versionResetForProfile() {
   serverVersion = "";
   serverCaps = null;
+  versionAnsweredAt = 0;
   clearTimeout(updateTimer);
   updateTimer = null;
   updating = false;

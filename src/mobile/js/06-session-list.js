@@ -251,6 +251,9 @@ async function loadSessions(spin=false, quiet=false) {
     noteActiveVerdict(null);
     syncReportEntry();
     featuresFirstListHint();
+    // The computer just answered, so a version ask that failed at launch can
+    // be put to it again (36-server-version.js).
+    askVersionIfUnknown();
     // The fetched list rides back to callers with a session to verify
     // (openSessionByName); everyone else ignores it.
     return data.sessions || [];
@@ -994,6 +997,9 @@ function openNewSession() {
   showSheet(true, "sheet-new");
   $("new-name").focus();
   if (newStartOn()) loadNewOpts();
+  // Not known yet: the answer, when it lands, adds the rows and loads their
+  // options (fetchServerVersion).
+  else askVersionIfUnknown();
 }
 
 // ---- the sheet's Folder and Start with rows ---------------------------------
