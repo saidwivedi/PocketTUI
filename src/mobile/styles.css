@@ -2617,9 +2617,10 @@ html.term-open, body.term-open {
 .sheet .seg button + button { border-left: 1px solid var(--hair); }
 .sheet .seg button[aria-checked="true"] { background: var(--umber-soft); color: var(--ink); }
 /* A segment as wide as its words, for a choice whose options differ in length
-   ("Shell", "Claude Code"): stretched, the short ones float in empty boxes. */
+   ("Shell", "Claude Code"): stretched, the short ones float in empty boxes.
+   The sides give way on a phone, where four of them have to fit in 276px. */
 .sheet .seg.seg-fit { display: inline-flex; max-width: 100%; }
-.sheet .seg.seg-fit button { flex: 0 0 auto; padding: 9px 16px; white-space: nowrap; }
+.sheet .seg.seg-fit button { flex: 0 0 auto; padding: 9px clamp(8px, 2.5vw, 16px); white-space: nowrap; }
 
 /* ---- the new-session sheet's Folder and Start with (06-session-list.js) ----
    The folder row is a field you tap rather than type in, so it wears the

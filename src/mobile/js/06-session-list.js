@@ -991,6 +991,7 @@ function openNewSession() {
   // the last one is a recent away, not a default to notice and undo.
   newDir = "";
   newAgent = cfg.newAgent;
+  $("new-skip").checked = cfg.newSkip;
   showNewPick(false);
   // Show the name an empty field will produce, not a made-up example.
   syncNewStart();
@@ -1061,6 +1062,12 @@ function newAgentChosen() {
   return newAgentsOffered().some((a) => a.id === newAgent) ? newAgent : "";
 }
 
+// Whether the chosen agent can be started with its permission prompts off. A
+// server that lacks the field would ignore the tick, so there it is not shown.
+function newSkipOffered() {
+  return newAgentsOffered().some((a) => a.id === newAgent && a.skip === true);
+}
+
 // "~" for home and "~/..." under it, the way the explorer's crumbs say it.
 function tildePath(p) {
   const home = newHome();
@@ -1115,6 +1122,7 @@ function syncNewStart() {
     b.addEventListener("click", () => { newAgent = a.id; syncNewStart(); });
     seg.appendChild(b);
   }
+  $("new-skip-row").hidden = !newSkipOffered();
 }
 
 function newPickOpen() { return !$("new-pick").hidden; }
@@ -1495,8 +1503,8 @@ $("new-pick-filter").addEventListener("keydown", (e) => {
 // both need a session that exists first. Returns what the server answered, so
 // the caller can name its own failure. `exact` means the name came from the
 // user and is not the shell's to suffix.
-// `start` is the sheet's {dir, agent}; without it the session is a shell in
-// home, which is all every other caller asks for.
+// `start` is the sheet's {dir, agent, skip}; without it the session is a shell
+// in home, which is all every other caller asks for.
 async function createSessionNamed(base, exact, start) {
   let data = null, r = null;
   // Two auto-named sessions in the same minute collide; suffix past it rather
@@ -1507,7 +1515,8 @@ async function createSessionNamed(base, exact, start) {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(Object.assign({ name: name, dir: (start && start.dir) || "" },
-                                         start && start.agent ? { agent: start.agent } : {})),
+                                         start && start.agent ? { agent: start.agent } : {},
+                                         start && start.skip ? { skip: true } : {})),
     });
     data = await r.json().catch(() => null);
     const dup = data && data.error && data.error.includes("already exists");
@@ -1566,8 +1575,10 @@ async function createSession() {
   // Remembered only from a row the user could see: a sheet sent before the
   // server said what it offers has not chosen anything.
   if (!$("new-agent-wrap").hidden) cfg.newAgent = agent;
+  const skip = newSkipOffered() && $("new-skip").checked;
+  if (newSkipOffered()) cfg.newSkip = skip;
   await createAndOpenSession(typed || newDefaultName(), !!typed,
-                             { dir: newDir, agent: agent });
+                             { dir: newDir, agent: agent, skip: skip });
 }
 
 $("btn-new").addEventListener("click", openNewSession);

@@ -8,7 +8,9 @@ typed and run there. The agent table is pointed at an `echo` so no real agent
 ever starts, and HOME and the recent-folders file live in a temp dir.
 """
 
+import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -22,6 +24,10 @@ from starlette.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import app as A  # noqa: E402
+
+# The source's table, before the fixture swaps the live one for echoes. Only
+# ever compared or handed to agent_command, never typed into a pane.
+REAL_AGENTS = A.SESSION_AGENTS
 
 TMUX_TEST_BIN = ["tmux", "-L", "pockettui-start-test", "-f", "/dev/null"]
 
@@ -47,9 +53,14 @@ def isolated_tmux(monkeypatch):
     monkeypatch.setenv("SHELL", "/bin/sh")
     monkeypatch.delenv("TMUX", raising=False)
     monkeypatch.delenv("TMUX_PANE", raising=False)
+    # The "" keeps the typed command from reading like what it prints.
     monkeypatch.setattr(A, "SESSION_AGENTS", {
-        "claude": ("Claude Code", "echo agent-started-in-$PWD"),
-        "codex": ("Codex", "echo codex-started"),
+        "claude": ("Claude Code", (
+            ("claude", "echo agent-started-in-$PWD", 'echo claude-skip-""started'),)),
+        "codex": ("Codex", (("codex", 'echo codex-""started', 'echo codex-skip-""started'),)),
+        "gemini": ("Gemini", (
+            ("agy", 'echo agy-""started', "printf 'agy-skip-%s %s\\n' started {trust}"),
+            ("gemini", 'echo gemini-""started', 'echo gemini-skip-""started'))),
     })
     monkeypatch.setattr(A, "_AGENT_PROBE", {"at": 0.0, "found": None, "thread": None})
     yield
@@ -78,12 +89,52 @@ def pane_when(name, marker, timeout=10.0):
 
 
 def test_agent_table_matches_restore_naming():
-    # The source's table, since the fixture has swapped the live one for echoes.
-    src = Path(A.__file__).read_text(encoding="utf-8")
-    assert '"claude": ("Claude Code", "claude")' in src
-    assert '"codex": ("Codex", "codex")' in src
+    assert {aid: label for aid, (label, _) in REAL_AGENTS.items()} == {
+        "claude": "Claude Code", "codex": "Codex", "gemini": "Gemini"}
     for aid in ("claude", "codex"):
-        assert A.RESTORE_RESUME[aid][0] == {"claude": "Claude Code", "codex": "Codex"}[aid]
+        assert A.RESTORE_RESUME[aid][0] == REAL_AGENTS[aid][0]
+
+
+def programs_are(monkeypatch, **found):
+    monkeypatch.setattr(A, "_AGENT_PROBE", {
+        "at": time.monotonic(), "found": {"claude": True, "codex": True, **found},
+        "thread": None})
+
+
+def test_real_commands(home, monkeypatch):
+    monkeypatch.setattr(A, "SESSION_AGENTS", REAL_AGENTS)
+    folder = str(home / "projects")
+    programs_are(monkeypatch, agy=False, gemini=True)
+    assert [A.agent_command(a, False, folder) for a in REAL_AGENTS] == [
+        "claude", "codex", "gemini"]
+    assert [A.agent_command(a, True, folder) for a in REAL_AGENTS] == [
+        "claude --dangerously-skip-permissions",
+        "codex --dangerously-bypass-approvals-and-sandbox",
+        "gemini --yolo --skip-trust"]
+    programs_are(monkeypatch, agy=True, gemini=True)
+    assert A.agent_command("gemini", False, folder) == "agy"
+    assert A.agent_command("gemini", True, folder) == (
+        "agy --dangerously-skip-permissions --settings "
+        f"""'{{"trustedWorkspaces": ["{folder}"]}}'""")
+
+
+def test_agy_trusts_the_folder_by_both_its_names(home, monkeypatch):
+    monkeypatch.setattr(A, "SESSION_AGENTS", REAL_AGENTS)
+    programs_are(monkeypatch, agy=True, gemini=False)
+    real = home / "projects" / "webapp"
+    link = home / "link"
+    link.symlink_to(real)
+
+    def trusted(folder):
+        words = shlex.split(A.agent_command("gemini", True, folder))
+        assert words[:3] == ["agy", "--dangerously-skip-permissions", "--settings"]
+        assert len(words) == 4
+        return json.loads(words[3])["trustedWorkspaces"]
+
+    assert trusted(str(link)) == [str(link), str(real)]
+    # Typed by hand, a folder can come with a slash after it or as "..".
+    assert trusted(str(real) + "/") == [str(real)]
+    assert trusted(str(real) + "/../webapp") == [str(real)]
 
 
 def test_create_in_folder_types_agent(client, home):
@@ -98,6 +149,62 @@ def test_create_in_folder_types_agent(client, home):
     assert f"agent-started-in-{folder}" in text
     assert Path(pane_path("web")) == folder
     assert A.recent_dirs_load()[0]["path"] == str(folder)
+
+
+@pytest.mark.parametrize("agent,skipping", [
+    ("claude", "claude-skip-started"), ("codex", "codex-skip-started"),
+    ("gemini", "gemini-skip-started")])
+def test_skip_true_types_the_skip_command(client, home, monkeypatch, agent, skipping):
+    programs_are(monkeypatch, agy=False, gemini=True)
+    r = client.post("/api/session", json={"name": "web", "agent": agent, "skip": True})
+    assert r.status_code == 200, r.text
+    assert skipping in pane_when("web", skipping)
+
+
+@pytest.mark.parametrize("extra", [{}, {"skip": False}, {"skip": "true"}, {"skip": 1}])
+def test_anything_but_true_types_the_plain_command(client, home, extra):
+    r = client.post("/api/session", json={"name": "web", "agent": "codex", **extra})
+    assert r.status_code == 200, r.text
+    text = pane_when("web", "codex-started")
+    assert "codex-started" in text and "skip" not in text
+
+
+def test_skip_without_agent_is_a_plain_shell(client, home):
+    r = client.post("/api/session", json={"name": "web", "skip": True})
+    assert r.status_code == 200, r.text
+    time.sleep(0.5)
+    assert "started" not in A.tmux("capture-pane", "-p", "-t", "=web:")[1]
+
+
+@pytest.mark.parametrize("found,typed", [
+    ({"agy": True, "gemini": True}, "agy-started"),
+    ({"agy": True, "gemini": False}, "agy-started"),
+    ({"agy": False, "gemini": True}, "gemini-started")])
+def test_gemini_runs_agy_where_it_is_found(client, home, monkeypatch, found, typed):
+    programs_are(monkeypatch, **found)
+    r = client.post("/api/session", json={"name": "web", "agent": "gemini"})
+    assert r.status_code == 200, r.text
+    assert typed in pane_when("web", typed)
+
+
+def test_gemini_is_agy_when_the_probe_did_not_answer(monkeypatch):
+    monkeypatch.setattr(A, "agent_on_service_path", lambda n: False)
+    monkeypatch.setattr(A, "agent_login_probe", lambda names: None)
+    assert A.agent_command("gemini", False, "/tmp") == 'echo agy-""started'
+
+
+def test_awkward_folder_name_reaches_agy_whole(client, home, monkeypatch):
+    programs_are(monkeypatch, agy=True, gemini=False)
+    folder = home / """it's a "big" $HOME `id` \u00e9"""
+    folder.mkdir()
+    r = client.post("/api/session", json={"name": "web", "dir": str(folder),
+                                           "agent": "gemini", "skip": True})
+    assert r.status_code == 200, r.text
+    # What the shell handed the program, back from its quoting.
+    text = pane_when("web", "agy-skip-started {")
+    assert "agy-skip-started {" in text
+    said = text.split("agy-skip-started ", 1)[1].splitlines()[0]
+    assert json.loads(said)["trustedWorkspaces"] == [str(folder)] == [pane_path("web")]
 
 
 def test_create_in_folder_plain_shell(client, home):
@@ -129,7 +236,7 @@ def test_options_with_stubbed_probe(client, home, monkeypatch):
 
     def probe(names):
         asked.append(list(names))
-        return {"claude": True, "codex": False}
+        return {"claude": True, "codex": False, "agy": False, "gemini": True}
 
     monkeypatch.setattr(A, "agent_login_probe", probe)
     folder = home / "projects" / "webapp"
@@ -137,20 +244,21 @@ def test_options_with_stubbed_probe(client, home, monkeypatch):
     data = client.get("/api/session/options").json()
     assert data["home"] == str(home)
     assert data["agents"] == [
-        {"id": "claude", "label": "Claude Code", "available": True},
-        {"id": "codex", "label": "Codex", "available": False},
+        {"id": "claude", "label": "Claude Code", "available": True, "skip": True},
+        {"id": "codex", "label": "Codex", "available": False, "skip": True},
+        {"id": "gemini", "label": "Gemini", "available": True, "skip": True},
     ]
     # Stored once and live once, listed once.
     assert data["recent"] == [str(folder)]
     # Cached: a second ask does not probe again.
     client.get("/api/session/options")
-    assert asked == [["claude", "codex"]]
+    assert asked == [["claude", "codex", "agy", "gemini"]]
 
 
 def test_probe_without_answer_offers_everything(monkeypatch):
     monkeypatch.setattr(A, "agent_on_service_path", lambda n: n == "claude")
     monkeypatch.setattr(A, "agent_login_probe", lambda names: None)
-    assert A.agent_availability() == {"claude": True, "codex": True}
+    assert A.agent_availability() == {"claude": True, "codex": True, "gemini": True}
 
 
 def test_slow_probe_does_not_hold_the_route(monkeypatch):
@@ -159,12 +267,12 @@ def test_slow_probe_does_not_hold_the_route(monkeypatch):
     monkeypatch.setattr(A, "agent_login_probe",
                         lambda names: (release.wait(5), {n: False for n in names})[1])
     t = time.monotonic()
-    assert A.agent_availability(wait=0.3) == {"claude": True, "codex": True}
+    assert A.agent_availability(wait=0.3) == {"claude": True, "codex": True, "gemini": True}
     assert time.monotonic() - t < 1.0
     worker = A._AGENT_PROBE["thread"]
     release.set()
     worker.join(5)
-    assert A.agent_availability(wait=0.3) == {"claude": False, "codex": False}
+    assert A.agent_availability(wait=0.3) == {"claude": False, "codex": False, "gemini": False}
 
 
 def test_recent_dedupes_drops_gone_and_caps(home, monkeypatch):

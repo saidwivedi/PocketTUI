@@ -4,7 +4,7 @@ the New-session sheet follows the answer when it lands.
 The shell's own functions are taken out of the assembled document and run in
 node against a scripted fetch and just enough DOM: what is worth proving is
 which requests go out and whether the sheet shows its Folder and Start with
-rows, not how the rows look.
+rows, and the skip tick under them, not how the rows look.
 """
 
 import importlib.util
@@ -42,9 +42,9 @@ class ClassList {
 class Node {
   constructor(id) { this.id = id; this.hidden = false; this.value = ""; this.placeholder = "";
                     this.classList = new ClassList(); this.childNodes = []; this.text = "";
-                    this.style = {}; }
+                    this.style = {}; this.checked = false; this.on = {}; }
   appendChild(c) { this.childNodes.push(c); return c; }
-  addEventListener() {}
+  addEventListener(t, f) { this.on[t] = f; }
   focus() { document.activeElement = this; }
   set textContent(v) { this.text = v; this.childNodes = []; }
   get textContent() { return this.text; }
@@ -76,7 +76,10 @@ for (const f of ["syncVersionRow", "syncGitCap", "syncSearchCap", "syncComposeAt
                  "syncConnectionName", "clearTimeout"]) globalThis[f] = () => {};
 let demoMode = false, paired = true, profileGen = 0, sessListGen = 0, sessDrag = null;
 let sessionsEverLoaded = false;
-const cfg = { newAgent: "" };
+const cfg = { newAgent: "", newSkip: false };
+function usageCount() {}
+function toast() {}
+function openTerminal() {}
 function needsSetup() { return !paired; }
 function demoApiOn() { return demoMode || needsSetup(); }
 
@@ -94,7 +97,10 @@ function reply(status, body) {
 }
 const ALL_CAPS = { version: "0.9.400", capabilities: { session_start: true } };
 const OLD_CAPS = { version: "0.9.40", capabilities: { git: true } };
-async function fetch(url) {
+const AGENTS = [{ id: "claude", label: "Claude Code", available: true }];
+let agents = AGENTS;
+const posted = [];
+async function fetch(url, opts) {
   const path = url.replace(base, "");
   asked.push(path);
   askedAt.push(url);
@@ -106,7 +112,12 @@ async function fetch(url) {
   }
   if (path === "api/sessions") return reply(200, { sessions: [] });
   if (path === "api/session/options")
-    return reply(200, { home: "/home/u", agents: [{ id: "claude", label: "Claude Code", available: true }] });
+    return reply(200, { home: "/home/u", agents });
+  if (path === "api/session") {
+    const body = JSON.parse(opts.body);
+    posted.push(body);
+    return reply(200, { session: body.name });
+  }
   return reply(404, {});
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -144,8 +155,13 @@ def run(doc, tmp_path_factory):
              chunk(doc, "async function loadNewOpts("),
              chunk(doc, "function newAgentsOffered("),
              chunk(doc, "function newAgentChosen("),
+             chunk(doc, "function newSkipOffered("),
              chunk(doc, "function newDefaultName("),
              chunk(doc, "function syncNewStart("),
+             chunk(doc, "async function createSessionNamed("),
+             "let creatingSession = false;",
+             chunk(doc, "async function createAndOpenSession("),
+             chunk(doc, "async function createSession("),
              r"""
 // The boot ask the shell makes at launch is the first one in every scenario.
 function boot() { fetchServerVersion(); }
@@ -235,6 +251,37 @@ const out = {};
                     answered: versionAnswered() };
   await loadSessions(); await tick();
   out.readdress_after = askedAt.filter((u) => u === base + "api/version").length;
+
+  // The skip tick: only beside an agent whose server says it can start so, and
+  // sent only from there.
+  reset([ALL_CAPS]);
+  boot(); await tick(); await tick();
+  const pick = (label) => $("new-agent").childNodes.find((b) => b.text === label).on.click();
+  const skipRow = () => !$("new-skip-row").hidden;
+  const create = async () => {
+    $("new-name").value = "s"; await createSession(); await tick();
+    return { body: posted[posted.length - 1], agent: cfg.newAgent, skip: cfg.newSkip };
+  };
+  agents = AGENTS.concat({ id: "gemini", label: "Gemini", available: true, skip: true });
+  openNewSession(); await tick(); await tick();
+  const s = out.skip = { shell: skipRow() };
+  pick("Gemini"); s.gemini = skipRow();
+  s.unticked = await create();
+  $("new-skip").checked = true;
+  pick("Claude Code"); s.old_entry = skipRow();
+  s.old_entry_sent = await create();
+  pick("Shell"); s.shell_again = skipRow();
+  s.shell_sent = await create();
+  pick("Gemini"); s.kept = skipRow() && $("new-skip").checked;
+  s.ticked = await create();
+  $("new-skip").checked = false;
+  openNewSession(); await tick(); await tick();
+  s.remembered = skipRow() && $("new-skip").checked;
+  // The remembered tick against an older server: hidden, not sent, not lost.
+  agents = [{ id: "gemini", label: "Gemini", available: true }];
+  openNewSession(); await tick(); await tick();
+  s.older = skipRow();
+  s.older_sent = await create();
   console.log(JSON.stringify(out));
 })();
 """]
@@ -295,3 +342,25 @@ def test_an_answer_from_the_last_address_does_not_count_for_the_new_one(run):
                                 "answered": True}
     # B's direct ask and the one re-ask; answered now, so no more.
     assert run["readdress_after"] == 2
+
+
+def test_the_skip_tick_shows_only_where_the_server_offers_it(run):
+    s = run["skip"]
+    assert s["shell"] is False and s["shell_again"] is False
+    assert s["gemini"] is True
+    assert s["old_entry"] is False and s["older"] is False
+
+
+def test_skip_is_sent_and_remembered_only_from_a_shown_tick(run):
+    s = run["skip"]
+    gemini = {"name": "s", "dir": "", "agent": "gemini"}
+    assert s["unticked"] == {"body": gemini, "agent": "gemini", "skip": False}
+    # Ticked but hidden: neither sent nor remembered.
+    assert s["old_entry_sent"] == {"body": {"name": "s", "dir": "", "agent": "claude"},
+                                   "agent": "claude", "skip": False}
+    assert s["shell_sent"] == {"body": {"name": "s", "dir": ""}, "agent": "", "skip": False}
+    # The tick outlived the changes of agent.
+    assert s["kept"] is True
+    assert s["ticked"] == {"body": {**gemini, "skip": True}, "agent": "gemini", "skip": True}
+    assert s["remembered"] is True
+    assert s["older_sent"] == {"body": gemini, "agent": "gemini", "skip": True}

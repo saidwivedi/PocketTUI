@@ -92,7 +92,7 @@
   "id": "sessions.new-in-folder",
   "group": "Stay attached to your work",
   "title": "Start a session in a folder, with an agent running",
-  "outcome": "When creating a session, pick its folder from a browsable list with your recent folders on top or type its path, and choose whether it opens as a shell or with Claude Code or Codex already started there.",
+  "outcome": "When creating a session, pick its folder from a browsable list with your recent folders on top or type its path, and choose whether it opens as a shell or with Claude Code, Codex or Gemini already started there, with a tick to skip all of the agent's permission prompts.",
   "where": "Session list > + New session > Folder and Start with",
   "surface": "both",
   "gates": [],
@@ -100,7 +100,7 @@
   "hidden": 3,
   "agent": {
    "kind": "http",
-   "text": "Pass dir to create the session in a folder and agent (claude or codex) to have that program's command typed and run in its shell; an unknown agent is refused before anything is created. GET /api/session/options lists which agents the user's login shell finds and the recently used folders.",
+   "text": "Pass dir to create the session in a folder and agent (claude, codex or gemini) to have that program's command typed and run in its shell, with skip true to start it with its permission prompts off; an unknown agent is refused before anything is created. GET /api/session/options lists which agents the user's login shell finds and the recently used folders.",
    "contract": "POST /api/session  {name, dir?, agent?}  -> {session}"
   },
   "sources": [

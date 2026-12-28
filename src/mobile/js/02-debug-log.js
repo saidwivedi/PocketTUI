@@ -1020,7 +1020,7 @@ const cfg = {
     }
   },
   // What the new-session sheet's Start with row last created with: an agent id
-  // the server offered ("claude", "codex"), or "" for a plain shell.
+  // the server offered ("claude", "codex", "gemini"), or "" for a plain shell.
   get newAgent() {
     const v = localStorage.getItem("pockettui_new_agent") || "";
     return /^[a-z][a-z0-9-]{0,31}$/.test(v) ? v : "";
@@ -1028,6 +1028,12 @@ const cfg = {
   set newAgent(v) {
     if (v) localStorage.setItem("pockettui_new_agent", v);
     else localStorage.removeItem("pockettui_new_agent");
+  },
+  // Whether that agent was last started with its permission prompts off.
+  get newSkip() { return localStorage.getItem("pockettui_new_skip") === "1"; },
+  set newSkip(v) {
+    if (v) localStorage.setItem("pockettui_new_skip", "1");
+    else localStorage.removeItem("pockettui_new_skip");
   },
   // The anonymous usage summary (45-usage.js). On unless turned off, and off
   // means nothing is sent at all.

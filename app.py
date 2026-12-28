@@ -3316,6 +3316,8 @@ def api_new_session(request: Request, body: dict = Body(...)) -> Response:
     if not os.path.isdir(start_dir):
         return JSONResponse(
             {"error": f"No such directory: {start_dir}"}, status_code=400)
+    # Only a JSON true skips the agent's permission prompts.
+    command = agent_command(agent, body.get("skip") is True, start_dir) if agent else ""
 
     # Terminal multiplexers that wrap the shell (cmux) export a ZDOTDIR pointing
     # at a per-attach relay dir, and it sticks in the tmux server environment
@@ -3342,19 +3344,29 @@ def api_new_session(request: Request, body: dict = Body(...)) -> Response:
     # Typed at the prompt rather than given to new-session as the pane's
     # command, the way a restore resumes one: the login shell's PATH finds the
     # agent, and quitting it leaves a shell in the folder.
-    if agent:
-        tmux("send-keys", "-t", f"={name}:", "-l", "--", SESSION_AGENTS[agent][1])
+    if command:
+        tmux("send-keys", "-t", f"={name}:", "-l", "--", command)
         tmux("send-keys", "-t", f"={name}:", "Enter")
     return no_store(JSONResponse({"session": name}))
 
 
-# The programs the new-session sheet can start, by the id the client sends:
-# (the label the sheet shows, the command typed at the prompt). Ids and labels
-# are RESTORE_RESUME's, so the agent a session starts with here is one a
-# restore knows how to resume.
+# The agents the new-session sheet can start, by the id the client sends: the
+# label the sheet shows, then the programs that can be it, the first one found
+# winning. Each is (the binary to look for, the command typed at the prompt,
+# the command that starts it with its permission prompts off). Claude Code and
+# Codex go by the same id and label in RESTORE_RESUME; Gemini has no entry
+# there, so a restore brings its session back as a shell.
 SESSION_AGENTS = {
-    "claude": ("Claude Code", "claude"),
-    "codex": ("Codex", "codex"),
+    "claude": ("Claude Code", (
+        ("claude", "claude", "claude --dangerously-skip-permissions"),)),
+    "codex": ("Codex", (
+        ("codex", "codex", "codex --dangerously-bypass-approvals-and-sandbox"),)),
+    # Google's gemini CLI turns individual accounts away to the Antigravity
+    # CLI, agy. Both still ask whether to trust a new folder with only their
+    # skip flag on, hence the second one; {trust} is agent_command's to fill.
+    "gemini": ("Gemini", (
+        ("agy", "agy", "agy --dangerously-skip-permissions --settings {trust}"),
+        ("gemini", "gemini", "gemini --yolo --skip-trust"))),
 }
 
 # The service's own PATH rarely holds where these live (nvm, ~/.local/bin), so
@@ -3368,6 +3380,10 @@ AGENT_PROBE_WAIT_S = 1.5
 AGENT_PROBE_MARK = "__ptui_agent__"
 _AGENT_PROBE: dict = {"at": 0.0, "found": None, "thread": None}
 _AGENT_PROBE_LOCK = threading.Lock()
+
+
+def agent_programs() -> list[str]:
+    return [p[0] for _, programs in SESSION_AGENTS.values() for p in programs]
 
 
 def agent_on_service_path(name: str) -> bool:
@@ -3416,8 +3432,9 @@ def agent_login_probe(names: list[str]) -> dict[str, bool] | None:
 
 
 def _agent_probe_run() -> None:
-    missing = [n for n in SESSION_AGENTS if not agent_on_service_path(n)]
-    found = {n: True for n in SESSION_AGENTS if n not in missing}
+    names = agent_programs()
+    missing = [n for n in names if not agent_on_service_path(n)]
+    found = {n: True for n in names if n not in missing}
     login = agent_login_probe(missing) if missing else {}
     for n in missing:
         # Unknown is not absent: a shell that could not answer leaves the
@@ -3428,12 +3445,12 @@ def _agent_probe_run() -> None:
         _AGENT_PROBE.update(at=time.monotonic(), found=found, thread=None)
 
 
-def agent_availability(wait: float = AGENT_PROBE_WAIT_S) -> dict[str, bool]:
-    """Agent id -> whether to offer it, from the cache where it is fresh.
+def agent_programs_found(wait: float = AGENT_PROBE_WAIT_S) -> dict[str, bool]:
+    """Program -> whether it is there, from the cache where it is fresh.
 
     A stale or missing answer starts one probe in the background and waits for
     it at most `wait` seconds; past that the last answer stands, or, with none
-    yet, every agent is offered.
+    yet, every program counts as there.
     """
     with _AGENT_PROBE_LOCK:
         found, at, worker = _AGENT_PROBE["found"], _AGENT_PROBE["at"], _AGENT_PROBE["thread"]
@@ -3447,7 +3464,31 @@ def agent_availability(wait: float = AGENT_PROBE_WAIT_S) -> dict[str, bool]:
     worker.join(wait)
     with _AGENT_PROBE_LOCK:
         found = _AGENT_PROBE["found"]
-    return dict(found) if found is not None else {n: True for n in SESSION_AGENTS}
+    return dict(found) if found is not None else {n: True for n in agent_programs()}
+
+
+def agent_availability(wait: float = AGENT_PROBE_WAIT_S) -> dict[str, bool]:
+    """Agent id -> whether to offer it: any one of its programs will do."""
+    found = agent_programs_found(wait)
+    return {aid: any(found.get(p[0], True) for p in programs)
+            for aid, (_, programs) in SESSION_AGENTS.items()}
+
+
+def agent_command(agent: str, skip: bool, start_dir: str) -> str:
+    """The line to type for `agent` in a pane opening in `start_dir`, with its
+    permission prompts off when `skip`."""
+    programs = SESSION_AGENTS[agent][1]
+    found = agent_programs_found() if len(programs) > 1 else {}
+    _, plain, skipping = next(
+        (p for p in programs if found.get(p[0], True)), programs[0])
+    if not skip:
+        return plain
+    # agy trusts exact folders only, never a parent, and through a symlink the
+    # pane has two names for the one it is in.
+    here = os.path.abspath(start_dir)
+    folders = list(dict.fromkeys([here, os.path.realpath(start_dir)]))
+    return skipping.replace(
+        "{trust}", shlex.quote(json.dumps({"trustedWorkspaces": folders})))
 
 
 # Folders sessions were made in through the sheet, newest first, shared by
@@ -3532,11 +3573,14 @@ def recent_dirs(sessions: list[dict] | None = None) -> list[str]:
 def api_session_options() -> Response:
     """What the new-session sheet offers: the home folder its picker starts
     from, the agents it can start (see agent_availability), and the folders
-    sessions were recently made or are now running in."""
+    sessions were recently made or are now running in. An agent's `skip` tells
+    the shell this server takes POST /api/session's field of that name; an
+    older one would ignore it."""
     avail = agent_availability()
     return no_store(JSONResponse({
         "home": os.path.expanduser("~"),
-        "agents": [{"id": aid, "label": label, "available": avail.get(aid, True)}
+        "agents": [{"id": aid, "label": label, "available": avail.get(aid, True),
+                    "skip": True}
                    for aid, (label, _) in SESSION_AGENTS.items()],
         "recent": recent_dirs(),
     }))

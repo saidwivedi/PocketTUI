@@ -1715,6 +1715,14 @@
       <label id="new-agent-label">Start with</label>
       <div class="seg seg-fit" id="new-agent" role="radiogroup"
            aria-labelledby="new-agent-label"></div>
+      <!-- Only beside an agent whose server can start it this way. -->
+      <div id="new-skip-row" hidden>
+        <div class="toggle-row">
+          <label for="new-skip">Skip all permission prompts</label>
+          <input id="new-skip" type="checkbox" aria-describedby="new-skip-hint">
+        </div>
+        <p class="row-hint" id="new-skip-hint">The agent edits files and runs any command without asking.</p>
+      </div>
     </div>
   </div>
   <div class="actions">
