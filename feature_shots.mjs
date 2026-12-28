@@ -1078,7 +1078,7 @@ const SHOTS = {
       await dockFiles(ui);
       await ui.clickText("#files-list .file-row", "src");
       await ui.clickText("#files-list .file-row", "router.js");
-      await ui.waitFn(() => !!document.querySelector("#screen-editor .cm-content"), null, 20000);
+      await ui.waitFn(() => !!document.querySelector("#screen-files .ws-pane.on .cm-content"), null, 20000);
       await sleep(600);
     },
   },
@@ -1090,7 +1090,7 @@ const SHOTS = {
       await dockFiles(ui);
       await ui.clickText("#files-list .file-row", "docs");
       await ui.clickText("#files-list .file-row", "notes.md");
-      await ui.waitFn(() => !!document.querySelector("#reader-body .katex"), null, 20000);
+      await ui.waitFn(() => !!document.querySelector("#screen-files .ws-pane.on .katex"), null, 20000);
       await sleep(600);
     },
   },
@@ -1102,8 +1102,8 @@ const SHOTS = {
       await dockFiles(ui);
       await ui.clickText("#files-list .file-row", "assets");
       await ui.clickText("#files-list .file-row", "screenshot-login.png");
-      await ui.waitFn(() => { const i = $("viewer-img"); return i && i.complete && i.naturalWidth > 0; }, null, 15000);
-      await ui.click("#viewer .dock-expand", { after: 900 });
+      await ui.waitFn(() => { const i = document.querySelector("#screen-files .ws-pane.on img"); return i && i.complete && i.naturalWidth > 0; }, null, 15000);
+      await ui.click("#btn-files-expand", { after: 900 });
     },
   },
   "diff": {
@@ -1250,7 +1250,7 @@ const SHOTS = {
       await ui.clickText("#files-list .file-row", "models");
       await ui.clickText("#files-list .file-row", "knot.obj");
       await ui.waitFn(() => { const i = document.querySelector(".mesh-info"); return i && /vertices/.test(i.textContent); }, null, 30000);
-      await ui.click("#viewer .dock-expand", { after: 1500 });
+      await ui.click("#btn-files-expand", { after: 1500 });
       // The first-use hint fades by itself after four seconds; waited out so
       // both themes show the same frame.
       await ui.waitFn(() => !document.querySelector(".mesh-hint"), null, 10000);
@@ -1265,12 +1265,12 @@ const SHOTS = {
       await dockFiles(ui);
       await ui.clickText("#files-list .file-row", "src");
       await ui.clickText("#files-list .file-row", "utils.js");
-      await ui.waitFn(() => !!document.querySelector("#screen-editor .cm-content"), null, 20000);
+      await ui.waitFn(() => !!document.querySelector("#screen-files .ws-pane.on .cm-content"), null, 20000);
       await sleep(400);
-      await ui.click("#screen-editor .cm-content");
+      await ui.click("#screen-files .ws-pane.on .cm-content");
       await ui.key("Control+End");
       await ui.page.keyboard.type("\nexport const DEFAULT_WAIT_MS = 200;\n", { delay: 10 });
-      await ui.click("#btn-editor-save");
+      await ui.click("#screen-files .ws-save");
       await ui.wait("#sheet-conflict.show #conflict-diff", 10000);
       await sleep(600);
     },

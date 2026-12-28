@@ -909,6 +909,17 @@ function makeWorkspace(ctx) {
   let on = false;
   let attached = true;
   let treeW = 0;
+  // The tab on screen while the pane is docked: a file opened from the listing,
+  // or the tab a shrink left in front. The pane then draws that one tab alone,
+  // with no tree and no other tab, in the same band and body it has expanded;
+  // null while the listing shows, and while the pane is expanded (`on`).
+  let solo = null;
+  // The listing's scroll while it waits in the holder, and the folder it was
+  // on: an element put back into the page starts at the top.
+  let listAt = null;
+  // Whether a save here has made the waiting listing out of date (a size, a
+  // file born on its first save).
+  let wrote = false;
 
   // ---- the tree ----------------------------------------------------------
   // One node per path the tree has drawn, so a listing landing for any folder
@@ -1266,10 +1277,37 @@ function makeWorkspace(ctx) {
     // height and its drop slots do not move when the first file opens.
     const bodyEl = el("div", { class: "ws-body" },
       el("div", { class: "ws-empty" }, "Select a file in the tree to open it"));
-    const g = { el: el("div", { class: "ws-group" }, el("div", { class: "ws-tabs" }, rowEl), bodyEl),
-                rowEl, bodyEl, tabs: [], active: null, col: null };
+    const keysEl = el("div", { class: "ws-keys" });
+    const g = { el: el("div", { class: "ws-group" }, el("div", { class: "ws-tabs" }, rowEl, keysEl), bodyEl),
+                rowEl, bodyEl, keysEl, tabs: [], active: null, col: null };
+    const key = (cls, icon, label, run) => {
+      const b = el("button", { type: "button", class: "ws-key " + cls, title: label,
+                               "aria-label": label }, svgIcon(icon));
+      b.addEventListener("click", () => { if (g.active) run(g.active); });
+      keysEl.appendChild(b);
+      return b;
+    };
+    g.keys = {
+      save: key("ws-save", "i-m-save", "Save", (t) => save(t)),
+      edit: key("ws-edit", "i-m-pencil", "Edit", (t) => toEditor(t, {})),
+      download: key("ws-download", "i-m-download", "Download",
+                    (t) => downloadFile(t.path, baseName(t.path))),
+    };
     syncEmpty(g);
+    syncKeys(g);
     return g;
+  }
+
+  // The keys at the band's right end are the front tab's: Save for a file that
+  // can be written, armed while it has unsaved edits, Edit for a Markdown page,
+  // and Download for anything that is on the disk, which a file read at a
+  // commit or a branch, a diff and a new file never saved are not.
+  function syncKeys(g) {
+    const t = g.active, k = g.keys;
+    k.save.hidden = !(t && t.rec && !t.rec.readOnly);
+    k.save.disabled = k.save.hidden || !t.dirty || !!t.saving;
+    k.edit.hidden = !(t && t.kind === "reader" && t.ready);
+    k.download.hidden = !(t && t.path && t.kind !== "gitdiff" && !t.ref && !t.atRef && !t.unborn);
   }
 
   function syncEmpty(g) { g.el.classList.toggle("ws-none", !g.tabs.length); }
@@ -1340,17 +1378,21 @@ function makeWorkspace(ctx) {
       key.setAttribute("aria-pressed", k.pressed ? "true" : "false");
       tab.chip.classList.toggle("ws-keyed", k.show);
     }
+    if (tab.group.active === tab) syncKeys(tab.group);
   }
 
   function addTab(g, props) {
     // `marksOn` is whether an editor shows its change marks, `marks` what
     // they are drawn from (the inline change marks below). `ref` is the
     // commit an editor's file was read at (a brief's Pinned), `hc` a brief's
-    // viewer and what it knows (fillBrief).
+    // viewer and what it knows (fillBrief). `kept` is a tab that has been in
+    // the expanded pane, which the docked back arrow puts out of view rather
+    // than closes (back); `over` the brief a docked file was opened over.
     const tab = Object.assign({ id: ++tabSeq, path: "", kind: "editor", title: "",
                                 dirty: false, chip: null, body: null,
                                 rec: null, mesh: null, closed: false, group: g,
-                                marksOn: false, marks: null, ref: "", hc: null }, props);
+                                marksOn: false, marks: null, ref: "", hc: null,
+                                kept: on, over: null, ready: false, atRef: false, unborn: false }, props);
     // A diff tab (openGitDiff) brings a key of its own, which is never a
     // path, so open() of the same file still finds only its editor.
     tab.key = props.key || wsTabKey(tab.path, tab.ref);
@@ -1365,8 +1407,10 @@ function makeWorkspace(ctx) {
     return tab;
   }
 
-  // The tab in front of the group a file would open into.
+  // The tab in front of the group a file would open into; docked, the one tab
+  // on screen.
   function frontTab() {
+    if (solo) return solo;
     const g = focusGroup || groups[0];
     return g ? g.active : null;
   }
@@ -1404,7 +1448,8 @@ function makeWorkspace(ctx) {
   // The head's Wrap key reads as the editor's does (edSyncWrapButton), for
   // the tab in front of the group last pressed in: on for the setting, or for
   // a prose file, which wraps either way. Painted a tick late, so a caller that
-  // activates a tab and then moves focusGroup is read after both.
+  // activates a tab and then moves focusGroup is read after both. The more
+  // menu's row for a brief goes by the same tab.
   let wrapQueued = false;
   function syncWrap() {
     if (wrapQueued) return;
@@ -1413,7 +1458,8 @@ function makeWorkspace(ctx) {
       wrapQueued = false;
       const key = root.querySelector(".dock-wrap");
       if (!attached || !key) return;
-      const t = frontTab();
+      const t = on || solo ? frontTab() : null;
+      root.querySelector(".dock-hc-cmd").hidden = !(t && t.kind === "humancode");
       const prose = !!t && (t.kind === "editor" || t.kind === "reader") && edWraps(t.path);
       key.setAttribute("aria-pressed", prose || cfg.editorWrapOn ? "true" : "false");
     });
@@ -1441,11 +1487,21 @@ function makeWorkspace(ctx) {
   // pressed in. A tap on a brief's line also gives openEditor's `line`,
   // `lineEnd`, `ref` and `root` (29-editor.js): the file at that commit,
   // read-only, in a tab of its own, and the lines to show and tint, which a
-  // tab already open is scrolled to as well.
+  // tab already open is scrolled to as well. `opts.draftKey` names one of the
+  // file's drafts (the unsaved list's row), and `opts.onGone` is told when the
+  // tab closes. A Markdown page asked for as an editor becomes one where it is.
+  // Docked, the tab opened is the one shown (solo), in place of the file that
+  // was: that one may ask about unsaved edits, and a stay opens nothing.
+  // `opts.over` is a brief the file covers instead, to go back to.
   async function open(path, kind, opts) {
     const have = byPath.get(wsTabKey(path, opts && opts.ref));
+    const over = (opts && opts.over) || null;
+    const covering = () => !on && attached && !over && solo && solo !== have;
     if (have) {
+      if (covering() && !(await leaveSolo(have))) return null;
       activate(have);
+      if (!on) { have.over = over; showSolo(have); }
+      if (kind === "editor" && have.kind === "reader") await toEditor(have, opts || {});
       if (opts && opts.marks && have.kind === "editor" && !have.marksOn) setMarks(have, true);
       if (opts && opts.line && have.rec) showRange(have, opts);
       return have;
@@ -1467,6 +1523,11 @@ function makeWorkspace(ctx) {
       return null;
     }
     if (kind === "pdf" && demoApiOn()) { toast("Not in the demo"); return null; }
+    if (covering()) {
+      if (!(await leaveSolo(null))) return null;
+      // A second press on the same file while that one asked.
+      if (byPath.has(wsTabKey(path, opts && opts.ref))) return open(path, kind, opts);
+    }
     const into = (opts && opts.group) || focusGroup || groups[0];
     const atRef = (opts && opts.ref) || "";
     const tab = addTab(into, {
@@ -1475,14 +1536,46 @@ function makeWorkspace(ctx) {
       title: atRef ? baseName(path) + " @ " + edShortRef(atRef)
            : kind === "humancode" ? "Human code" : baseName(path),
       marksOn: kind === "editor" && !atRef && (opts && opts.marks ? true : cfg.wsInlineDiff),
+      over, unborn: !!(opts && opts.create), onGone: (opts && opts.onGone) || null,
     });
     if (opts && opts.index != null) moveTab(tab, into, opts.index);
     activate(tab);
+    if (!on) showSolo(tab);
     const ok = await fillTab(tab, opts || {}).catch((e) => { dbg("ws tab failed:", e); return false; });
+    tab.ready = ok;
+    if (ok && !tab.closed) paintChip(tab);
     if (!ok && !tab.closed) drop(tab);
     // Not a brief after all, or one this app cannot draw: the file as it is.
     if (!ok && tab.fallback) return open(path, tab.fallback, opts);
     return ok ? tab : null;
+  }
+
+  // A Markdown page's tab turned into its editor, in its place in the strip:
+  // the page stays until the editor is there, and for good when the file could
+  // not be read.
+  async function toEditor(tab, opts) {
+    if (tab.kind !== "reader" || !tab.ready) return;
+    const page = tab.body.firstElementChild;
+    tab.kind = "editor";
+    tab.marksOn = opts.marks ? true : cfg.wsInlineDiff;
+    syncKeys(tab.group);
+    const ok = await fillTab(tab, opts).catch((e) => { dbg("ws edit failed:", e); return false; });
+    if (tab.closed) return;
+    if (!ok) {
+      tab.kind = "reader";
+      tab.marksOn = false;
+      paintChip(tab);
+      return;
+    }
+    page.remove();
+    tab.body.classList.replace("ws-reader", "ws-editor");
+    const chip = tab.chip;
+    makeChip(tab);
+    chip.replaceWith(tab.chip);
+    paintChip(tab);
+    tab.rec.view.requestMeasure();
+    if (opts.line) edShowLine(opts.line, tab.rec.view);
+    syncWrap();
   }
 
   // The lines a brief's tap points at, in a tab already open: the tint moved
@@ -1564,7 +1657,7 @@ function makeWorkspace(ctx) {
     note.hidden = true;
     const host = el("div", { class: "ws-hc-host" });
     tab.body.append(note, host);
-    const view = hcMountIn(host, b, (src) => briefOpen(tab, src), () => false);
+    const view = hcMountIn(host, b, (src) => briefOpen(tab, src), () => !on);
     const head = host.querySelector(".hc header");
     head.insertBefore(hcAtPair(b), head.querySelector(".hc-search"));
     tab.hc = { b, view, note, timer: setInterval(() => briefPoll(tab), HC_POLL_MS),
@@ -1575,7 +1668,7 @@ function makeWorkspace(ctx) {
   }
 
   function briefShown(tab) {
-    return on && attached && !tab.closed && tab.group.active === tab;
+    return attached && !tab.closed && (on ? tab.group.active === tab : tab === solo);
   }
 
   async function briefPoll(tab) {
@@ -1586,9 +1679,12 @@ function makeWorkspace(ctx) {
 
   // Where the viewer was, taken while it still shows (a hidden box has no
   // scroll to read) and put back when it shows again: behind another tab,
-  // moved to another group, collapsed, or away with its session.
+  // moved to another group, collapsed, or away with its session. The first
+  // take stands until then.
   function briefKeep(tab) {
-    if (tab.hc && on && tab.body.classList.contains("on")) tab.hc.state = tab.hc.view.state();
+    if (tab.hc && !tab.hc.state && (on || tab === solo) && tab.body.classList.contains("on")) {
+      tab.hc.state = tab.hc.view.state();
+    }
   }
 
   function briefBack(tab) {
@@ -1602,10 +1698,19 @@ function makeWorkspace(ctx) {
   // beside it as a drop's split makes one, taken away again if the file does
   // not become a tab there. A file already open elsewhere is brought forward
   // where it is; one open in the brief's own group moves over rather than
-  // covering the brief.
+  // covering the brief. Docked there is one tab to a pane, so the file goes
+  // into the column's other explorer row (ctx.openBeside), or with no row for
+  // it over the brief, whose back arrow then leads to the brief again.
   async function briefOpen(tab, src) {
     const t = tab.hc && hcTarget(tab.hc.b, src);
     if (!t) return;
+    if (!on) {
+      const owner = draftOwner();
+      if (await ctx.openBeside(t.path, t.opts)) return;
+      if (tab.closed || tab !== solo || draftAway(owner)) return;
+      open(t.path, "editor", Object.assign({ over: tab }, t.opts));
+      return;
+    }
     const have = byPath.get(wsTabKey(t.path, t.opts.ref));
     if (have && have.group !== tab.group) {
       focusGroup = have.group;
@@ -1626,6 +1731,7 @@ function makeWorkspace(ctx) {
 
   async function fillTab(tab, opts) {
     const path = tab.path;
+    tab.atRef = !!ctx.refFor(path);
     if (tab.kind === "editor") {
       // The computer the open is for, as openEditor's (29-editor.js).
       const owner = draftOwner();
@@ -1657,7 +1763,7 @@ function makeWorkspace(ctx) {
       }
       // This device's unsaved text for the file (51-drafts.js), before the
       // view exists.
-      const draft = readOnly ? null : await draftLookup(path, owner);
+      const draft = readOnly ? null : await draftLookup(path, owner, opts.draftKey);
       try { await ensureCM(); } catch (e) { toast("Couldn't load the editor"); return false; }
       if (tab.closed) return true;
       if (draftAway(owner)) return false;
@@ -1736,6 +1842,7 @@ function makeWorkspace(ctx) {
       media = el("video", { controls: "", playsinline: "", preload: "metadata" });
     } else {
       media = el("img", { alt: baseName(path) });
+      bindZoom(media);
     }
     media.src = url;
     // Not "ws-media": that is the class of a media tab's own pane (addTab's
@@ -1750,10 +1857,12 @@ function makeWorkspace(ctx) {
   async function save(tab) {
     if (!tab.rec || tab.rec.readOnly || tab.saving) return;
     tab.saving = true;
+    paintChip(tab);
     try {
-      if (await edViewSave(tab.rec)) kickStatus();
+      if (await edViewSave(tab.rec)) { tab.unborn = false; wrote = true; kickStatus(); }
     } finally {
       tab.saving = false;
+      if (!tab.closed) paintChip(tab);
     }
   }
 
@@ -1805,8 +1914,11 @@ function makeWorkspace(ctx) {
       if (next) activate(next);
     }
     syncEmpty(g);
+    syncKeys(g);
     if (!g.tabs.length) unsplit();
+    if (tab === solo) showSolo(tab.over && !tab.over.closed ? tab.over : null);
     syncWrap();
+    if (tab.onGone) tab.onGone();
   }
 
   // ---- the grid of groups ------------------------------------------------------
@@ -2028,7 +2140,7 @@ function makeWorkspace(ctx) {
   // slop, a finger only after holding still WS_LIFT_MS, since the band and
   // the tree both scroll under a finger.
   function startDrag(e, payload, src) {
-    if (drag || !e.isPrimary) return;
+    if (drag || !on || !e.isPrimary) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     const touch = e.pointerType !== "mouse";
     drag = { payload, src, id: e.pointerId, touch, x: e.clientX, y: e.clientY,
@@ -2398,7 +2510,7 @@ function makeWorkspace(ctx) {
   }
 
   function markOf(path, isDir) {
-    if (!on || ctx.refFor(path)) return null;
+    if (!(on || solo) || ctx.refFor(path)) return null;
     return wsMarkFor(marks, path, isDir);
   }
 
@@ -2609,19 +2721,89 @@ function makeWorkspace(ctx) {
 
   // ---- on and off ------------------------------------------------------------
 
-  // On: the listing moves out of view into the holder — the same element, so
-  // its listeners and the bar above it keep working — and the tree catches up
-  // with the folder the listing is on. Off puts the listing back
-  // where the markup had it and leaves every tab, saved or not, mounted in the
-  // hidden workspace: a collapse discards nothing.
+  // The listing out of view into the holder and back: the same element, so its
+  // listeners and the bar above it keep working. It comes back at the scroll it
+  // left with, while it is still on that folder.
+  function stow(away) {
+    if (away === (wrap.parentNode === hold)) return;
+    if (away) {
+      listAt = { path: ctx.path(), y: wrap.scrollTop };
+      hold.appendChild(wrap);
+      return;
+    }
+    wsEl.before(wrap);
+    if (listAt && listAt.path === ctx.path()) wrap.scrollTop = listAt.y;
+    // Off, this takes the listing's badges away with the poll that kept them.
+    paintListing();
+  }
+
+  // The docked pane's one tab, or with null its listing again. The tab, its
+  // group and its column are marked and the stylesheet hides the rest, so
+  // nothing moves in the page: a PDF's frame put back into it would load again.
+  function showSolo(tab) {
+    if (solo && solo !== tab && !solo.closed) { briefKeep(solo); pauseMedia(solo); }
+    solo = tab;
+    if (tab) {
+      focusGroup = tab.group;
+      if (tab.group.active !== tab) activate(tab);
+    }
+    drawSolo();
+    syncWrap();
+    if (!attached) return;
+    if (!tab) {
+      if (wrote) { wrote = false; ctx.relist(); }
+      return;
+    }
+    if (tab.hc) briefBack(tab);
+    syncVim();
+  }
+
+  // Only on the pane: in a session's record the root is another workspace's.
+  function drawSolo() {
+    if (!attached) return;
+    const t = solo;
+    root.classList.toggle("ws-file", !!t);
+    for (const g of groups) g.el.classList.toggle("ws-front", !!t && t.group === g);
+    for (const c of cols) c.el.classList.toggle("ws-front", !!t && t.group.col === c);
+    if (!on) stow(!!t);
+  }
+
+  // The docked file's way back: a tab that has been in the expanded pane goes
+  // out of view, its place there kept; one that never was closes, with its
+  // question about unsaved edits. A file over a brief leads back to the brief.
+  // False when a stay left it where it was.
+  async function back() {
+    const t = solo;
+    if (!t) return true;
+    if (t.kept) showSolo(t.over && !t.over.closed ? t.over : null);
+    else await close(t);
+    return solo !== t;
+  }
+
+  // Every docked file out of the way, for `next` (a tab, or nothing) to show.
+  async function leaveSolo(next) {
+    while (solo && solo !== next && !on) if (!(await back())) return false;
+    return true;
+  }
+
+  // On: the tree catches up with the folder the listing is on, and the tab the
+  // pane showed docked is where it was in its group. Off keeps the front tab
+  // of the group last pressed in on screen (solo), or puts the listing back
+  // when there is none, and leaves every tab, saved or not, mounted: a collapse
+  // discards nothing. Called before the pane narrows and after it widens
+  // (syncFilesExpand, 28-file-explorer.js).
   function setOn(v) {
     if (v === on) return;
     if (!v) for (const g of groups) if (g.active) briefKeep(g.active);
+    const front = frontTab() || (groups.find((g) => g.active) || {}).active || null;
     on = v;
     root.classList.toggle("ws-on", v);
     if (v) {
+      solo = null;
+      drawSolo();
+      for (const t of fileTabs()) { t.kept = true; t.over = null; }
       if (!treeW) applyTreeW(cfg.wsTreeW || WS_TREE_W);
-      hold.appendChild(wrap);
+      stow(true);
       // A folder the listing moved to while the pane was collapsed is one the
       // tree never saw, so the address bar's folder is the root again.
       if (movedFromOutside(ctx.path())) rootAt(ctx.path());
@@ -2631,22 +2813,35 @@ function makeWorkspace(ctx) {
       for (const g of groups) if (g.active && g.active.hc) briefBack(g.active);
       syncWrap();
       syncVim();
+      paintListing();
     } else {
-      wsEl.before(wrap);
-      for (const t of fileTabs()) pauseMedia(t);
+      endDrag(false);
       poller.stop();
+      for (const t of fileTabs()) if (t !== front) pauseMedia(t);
+      solo = front;
+      if (front) focusGroup = front.group;
+      drawSolo();
     }
-    // Off, this takes the listing's badges away with the poll that kept them.
-    paintListing();
+  }
+
+  // Around a change of the docked pane's width: a brief's place is taken at
+  // the width it was read at, and put back once the new one is in force.
+  function beforeResize() { if (solo) briefKeep(solo); }
+  function afterResize() {
+    if (solo && solo.hc) briefBack(solo);
+    relayout();
   }
 
   // Off the pane for a rail switch (filesStash, 28-file-explorer.js): the
   // workspace goes into the leaving session's record whole, views and all, and
-  // comes back with it. Hidden where it is rather than taken out of the page:
-  // a frame out of the document loads again on its way back in, and a PDF
-  // would come back on its first page.
+  // comes back with it, on the file it was showing. Hidden where it is rather
+  // than taken out of the page: a frame out of the document loads again on its
+  // way back in, and a PDF would come back on its first page.
   function detach() {
     setOn(false);
+    if (solo) { briefKeep(solo); pauseMedia(solo); }
+    root.classList.remove("ws-file");
+    stow(false);
     attached = false;
     wsEl.style.display = "none";
     root.style.removeProperty("--ws-tree-w");
@@ -2664,6 +2859,9 @@ function makeWorkspace(ctx) {
     for (const side of ["l", "r"]) {
       if (rowShare[side]) root.style.setProperty("--ws-split-" + side, String(rowShare[side]));
     }
+    drawSolo();
+    syncWrap();
+    syncVim();
   }
 
   // The end of it: the pane closed, the computer it was reading switched, or
@@ -2711,6 +2909,10 @@ function makeWorkspace(ctx) {
 
   const api = {
     get on() { return on; },
+    get attached() { return attached; },
+    // The file the docked pane is showing over its listing, or null.
+    get solo() { return solo; },
+    back, leaveSolo, beforeResize, afterResize,
     groups,
     setOn, onListing, refreshDir, kickStatus, open, close, closePath,
     attach, detach, destroy, dirtyCount, askDiscardAll, saveAt, relayout,

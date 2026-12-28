@@ -15,16 +15,13 @@
 // the brief is.
 //
 // The screen is the reader's (33-md-reader.js) in every way the explorer sees:
-// full screen on a phone with a history entry of its own, seated in the docked
-// pane on a laptop with none, put away and brought back with the session that
-// had it (fileViews, 09-image-viewer.js). One difference, which is why it has
-// an owner of its own (hcOwner, 28-file-explorer.js): the editor the pencil
-// opens goes into the other row of the column, beside the brief rather than
-// over it.
+// full screen with a history entry of its own, put away and brought back with
+// the session that had it (fileViews, 09-image-viewer.js).
 //
-// The expanded explorer's workspace shows a brief as a tab (47-workspace.js),
-// with the files its pencil opens in the group beside it. Both hosts hold what they
-// know about their brief in one record (hcRecord) and hand it to the same
+// The explorer docked beside a terminal shows a brief as a tab of its workspace
+// (47-workspace.js), with the files its pencil opens in the group beside it, or
+// in the column's other explorer row at the docked width. Both hosts hold what
+// they know about their brief in one record (hcRecord) and hand it to the same
 // functions: the reads, the taps, the questions, the refresh and the poll.
 //
 // Nothing here runs while the bundle loads: the screen's own keys are wired on
@@ -37,7 +34,6 @@ let hcView = null;       // the mounted viewer, or null
 let hcCur = null;        // the screen's brief (hcRecord), or null
 let hcTimer = 0;
 let hcGen = 0;           // every open and close; an answer for an older one is dropped
-let hcEdRow = null;      // {id, made}: the row the editor the pencil opened went into
 let hcLoading = null;
 let hcWired = false;
 
@@ -277,9 +273,9 @@ function hcAtPair(b) {
 
 // ---- the screen -------------------------------------------------------------
 
-// `pane` is the listing the brief was tapped in; `back` is a rail switch's
-// record (hcStash) when this is the brief coming back with its session.
-async function openHumanCode(path, pane, back) {
+// `back` is a rail switch's record (hcStash) when this is the brief coming back
+// with its session.
+async function openHumanCode(path, back) {
   if (hcCur) closeHumanCode();
   const gen = ++hcGen;
   const data = await fsReadText(path);
@@ -289,18 +285,18 @@ async function openHumanCode(path, pane, back) {
   // Not a brief after all, or one this app cannot draw: the file as it is, in
   // the editor, which is where any other .json opens.
   if (!hcIsBrief(brief)) {
-    openEditor(path, { pane: pane });
+    openEditor(path);
     return;
   }
   try { await ensureHumanCode(); } catch (e) {
     toast("Couldn't load the brief viewer");
-    openEditor(path, { pane: pane });
+    openEditor(path);
     return;
   }
   if (gen !== hcGen) return;
   if (hcTooNew(brief)) {
     toast("This brief needs a newer PocketTUI");
-    openEditor(path, { pane: pane });
+    openEditor(path);
     return;
   }
   hcWire();
@@ -308,19 +304,16 @@ async function openHumanCode(path, pane, back) {
   hcCur.at = back && back.at ? back.at : "pinned";
   hcCur.settled = !!(back && back.at);
   hcCur.onAt = hcSyncToggle;
-  hcEdRow = null;
   $("hc-name").textContent = baseName(hcCur.root);
   $("hc-name").title = path;
   const rec = hcCur;
   hcRooted(rec).then(() => { if (hcCur === rec) $("hc-name").textContent = baseName(rec.root); });
   $("hc-note").hidden = true;
   const el = $("screen-humancode");
-  // In the pane if that is where it was tapped, over the whole window
-  // otherwise, and docked it pushes no entry: the reader's rule. A brief
-  // coming back with its session has had its entry pushed for it.
-  const docked = dockFileView(el, pane);
+  // A brief coming back with its session has had its entry pushed for it.
+  coverFiles();
   el.classList.add("active");
-  if (!docked && !back) history.pushState({ humancode: true }, "", location.href);
+  if (!back) history.pushState({ humancode: true }, "", location.href);
   // Mounted once the screen is showing: the viewer lays itself out from the
   // size of the box it is given.
   hcMount(back && back.state);
@@ -332,8 +325,7 @@ async function openHumanCode(path, pane, back) {
 
 function hcMount(state) {
   if (hcView) hcView.destroy();
-  hcView = hcMountIn($("hc-host"), hcCur, hcOpenSource,
-    () => $("screen-humancode").classList.contains("docked"));
+  hcView = hcMountIn($("hc-host"), hcCur, hcOpenSource, () => false);
   if (state) hcView.restore(state);
   hcPaint();
 }
@@ -345,7 +337,7 @@ function closeHumanCode() {
   hcShowMore(false);
   const el = $("screen-humancode");
   el.classList.remove("active");
-  undockFileView(el);
+  uncoverFiles();
   hcDrop();
 }
 
@@ -354,7 +346,6 @@ function hcDrop() {
   if (hcView) { hcView.destroy(); hcView = null; }
   if (hcCur) hcCur.dead = true;
   hcCur = null;
-  hcEdRow = null;
 }
 
 // ---- reading, opening, asking -----------------------------------------------
@@ -404,13 +395,7 @@ function hcOpenSource(src) {
   if (t) hcOpenEditor(t.path, t.opts);
 }
 
-// Where the editor goes. Seated in a pane, into the other row of the column:
-// one already holding a listing with nothing over it, or one made for it, which
-// goes again when the editor closes. A column with no files row to spare (the
-// brief beside the browser or the changes) takes the fallback: the editor over
-// the brief in the brief's own row, and the brief back when it closes. A made
-// row shows its listing for a moment before the editor lands on it.
-// Full screen (a phone), the editor covers the brief and back brings it back.
+// The editor covers the brief, and back brings the brief back.
 async function hcOpenEditor(path, opts) {
   const el = $("screen-humancode");
   const edEl = $("screen-editor");
@@ -425,49 +410,10 @@ async function hcOpenEditor(path, opts) {
     });
     if (!ok || gen !== hcGen || draftAway(owner)) return;
   }
-  if (el.classList.contains("docked")) {
-    const row = await hcOtherRow(path);
-    if (gen !== hcGen || draftAway(owner)) return;
-    if (row) {
-      hcEdRow = row;
-      opts.pane = filesPanes[row.id];
-      if (row.made) opts.returnTo = { show: () => hcDropRow(row.id) };
-      await openEditor(path, opts);
-      return;
-    }
-  }
   const state = hcView ? hcView.state() : null;
-  if (el.classList.contains("docked")) opts.pane = filesPanes[hcOwner];
   opts.returnTo = { show: () => hcShowAgain(state) };
   await openEditor(path, opts);
   if (gen === hcGen && edEl.classList.contains("active")) el.classList.remove("active");
-}
-
-async function hcOtherRow(path) {
-  if (!isWideLayout()) return null;
-  const ed = $("screen-editor");
-  // The row the last tap's editor is still in.
-  if (hcEdRow && filesPanes[hcEdRow.id] && filesViewOwner === hcEdRow.id
-      && ed.classList.contains("docked") && ed.classList.contains("active")) return hcEdRow;
-  for (const id of sideRows) {
-    if (sideType(id) !== "files" || id === hcOwner || filesViewOwner === id) continue;
-    return { id: id, made: false };
-  }
-  if (sideRows.length >= 2) return null;
-  const id = sideCreate("files");
-  if (!id || id === hcOwner) return null;
-  const ok = await filesPanes[id].open(path.slice(0, path.lastIndexOf("/")) || "/", { keep: hcOwner });
-  if (!ok || !filesPanes[id].isDocked()) return null;
-  return { id: id, made: true };
-}
-
-// A row made for the editor goes with it. After the close has finished rather
-// than inside it: the close may itself be that row's own cross, still running.
-function hcDropRow(id) {
-  Promise.resolve().then(() => {
-    const pane = filesPanes[id];
-    if (pane && pane.isOpen() && filesViewOwner !== id) closeDockedFiles(id);
-  });
 }
 
 // The brief again, after the editor that covered it closes. Its scroll went
@@ -475,7 +421,6 @@ function hcDropRow(id) {
 function hcShowAgain(state) {
   if (!hcCur) return;
   $("screen-humancode").classList.add("active");
-  sideLayout();
   if (hcView && state) hcView.restore(state);
 }
 
@@ -589,12 +534,7 @@ function hcShowMore(on) {
 function hcWire() {
   if (hcWired) return;
   hcWired = true;
-  // Docked the brief pushed no entry, so its back is the close: the reader's
-  // arrangement.
-  $("btn-hc-back").addEventListener("click", () => {
-    if ($("screen-humancode").classList.contains("docked")) closeHumanCode();
-    else history.back();
-  });
+  $("btn-hc-back").addEventListener("click", () => history.back());
   $("hc-at").addEventListener("click", (e) => hcPickAt(hcCur, e));
   $("btn-hc-more").addEventListener("click", () => {
     hcShowMore(!$("hc-more-wrap").classList.contains("open"));
@@ -606,20 +546,26 @@ function hcWire() {
       hcShowMore(false);
     }
   }, true);
-  $("hc-more-refresh").addEventListener("click", async () => {
+  $("hc-more-refresh").addEventListener("click", () => {
     hcShowMore(false);
-    const v = await appPrompt("What Refresh types at the prompt",
-                              { value: cfg.hcRefreshCmd || HC_REFRESH_DEFAULT, confirmLabel: "Save" });
-    if (v === null) return;
-    const t = v.trim();
-    cfg.hcRefreshCmd = t === HC_REFRESH_DEFAULT ? "" : t;
+    hcAskRefreshCmd();
   });
+}
+
+// The line the refresh pill types, asked for: the screen's more menu, and the
+// docked pane's while a brief is in front (47-workspace.js).
+async function hcAskRefreshCmd() {
+  const v = await appPrompt("What Refresh types at the prompt",
+                            { value: cfg.hcRefreshCmd || HC_REFRESH_DEFAULT, confirmLabel: "Save" });
+  if (v === null) return;
+  const t = v.trim();
+  cfg.hcRefreshCmd = t === HC_REFRESH_DEFAULT ? "" : t;
 }
 
 // ---- putting the brief away (see fileViews in 09-image-viewer.js) -----------
 // The record is the path and where the viewer was, and the brief is read again
 // on the way back: a brief is rewritten by a refresh, and the one that comes
-// back should be the one on the disk. Under an editor in its own row the brief
+// back should be the one on the disk. Under an editor opened over it the brief
 // is not on screen, and a stash lets it go (the editor's own stash drops the
 // way back to it, edStash). Every stash moves hcGen on, so a brief still being
 // read for this session does not land in the next one.
@@ -632,25 +578,21 @@ function hcStash() {
   if (!hcCur) return null;
   const el = $("screen-humancode");
   const s = el.classList.contains("active")
-    ? { path: hcCur.path, state: hcView ? hcView.state() : null, owner: hcOwner,
+    ? { path: hcCur.path, state: hcView ? hcView.state() : null,
         at: hcCur.settled ? hcCur.at : null }
     : null;
   hcDrop();
-  // The shape goes with the screen rather than into the record, as the
-  // reader's does; the owner is in the record for the row it goes back to.
-  el.classList.remove("active", "docked");
-  hcOwner = null;
+  el.classList.remove("active");
   return s;
 }
 
 function hcRestore(s) {
-  return openHumanCode(s.path, s.owner ? filesPanes[s.owner] : null, s);
+  return openHumanCode(s.path, s);
 }
 
 // Entries a rail switch has to spend for the brief beyond the one it counts for
 // the view on top: one when the full-screen editor is over the full-screen brief.
 function hcCoveredEntries() {
   const el = $("screen-humancode"), ed = $("screen-editor");
-  return hcCur && !el.classList.contains("active") && !el.classList.contains("docked")
-    && ed.classList.contains("active") && !ed.classList.contains("docked") ? 1 : 0;
+  return hcCur && !el.classList.contains("active") && ed.classList.contains("active") ? 1 : 0;
 }

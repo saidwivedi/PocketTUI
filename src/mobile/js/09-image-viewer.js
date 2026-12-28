@@ -4,9 +4,19 @@
 // The page viewport is locked, so pinch-zoom is implemented here: the image
 // carries transform: translate(x, y) scale(s) about its own centre, and every
 // gesture is expressed as "keep the point under the fingers under the fingers".
-(function viewerZoom() {
+// One call per <img>, the overlay's and each picture tab's of the workspace
+// (47-workspace.js), each with a zoom of its own. Answers reset(), back to the
+// fit size, and endedAt(), when its last gesture ended.
+function bindZoom(img) {
   const MIN_SCALE = 1, MAX_SCALE = 6, TAP_SCALE = 2.5;
-  const img = $("viewer-img");
+  let zoomScale = 1, zoomX = 0, zoomY = 0;
+  // A pinch, a pan or a double-tap can end with a click the browser synthesizes
+  // on the overlay, which would otherwise read as a dismiss. A latch would be
+  // wrong: a multi-touch gesture emits no click at all, so the latch would
+  // survive to eat the next real one. Stamping the gesture's end and ignoring
+  // clicks just after it suppresses exactly the synthesized click and nothing
+  // else.
+  let gestureEndedAt = 0;
   let start = null;          // gesture anchor: scale/translate and touch geometry at touchstart
   let moved = false;         // any travel at all disqualifies this touch from being a tap
   let lastTapAt = 0, lastTapX = 0, lastTapY = 0;
@@ -157,7 +167,17 @@
     if (Date.now() - gestureEndedAt < 350) return;
     toggleZoom(e.clientX, e.clientY);
   });
-})();
+
+  return {
+    reset() {
+      zoomScale = 1; zoomX = 0; zoomY = 0;
+      img.style.transition = "";
+      img.style.transform = "";
+    },
+    endedAt: () => gestureEndedAt,
+  };
+}
+const viewerZoom = bindZoom($("viewer-img"));
 
 // A hardware keyboard's Escape puts the overlay away, and it does it by calling
 // hideImage() — which is the close button's own handler, not a second teardown
@@ -177,10 +197,6 @@
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (!$("viewer").classList.contains("show")) return;
-  // Seated in the pane, the overlay has a live terminal beside it and Escape
-  // is one of that terminal's keys — so only a press aimed inside the pane is
-  // the overlay's to answer, which is what the explorer's own Escape says.
-  if ($("viewer").classList.contains("docked") && !$("viewer").contains(e.target)) return;
   if ($("sheet-scrim").classList.contains("show")) return;
   if (document.activeElement !== termInput() && typingFocus()) return;
   e.preventDefault();
@@ -390,8 +406,8 @@ function dropFileView(name) {
 }
 
 // What a view holds beyond its record: the browser's frames stay parked in the
-// document with their pages running (browserStash, 42-browser.js), and so do a
-// docked PDF's (viewerStash) and the workspace's (its detach), so a view that
+// document with their pages running (browserStash, 42-browser.js), and so do the
+// viewer's PDF (viewerStash) and the workspace's (its detach), so a view that
 // is dropped rather than restored lets them go.
 function releaseFileView(view) {
   if (!view) return;
@@ -454,20 +470,16 @@ function stashFileView(session, kind) {
   // (sideOrder, 26-side-pane.js).
   if (sideRows.length) view.side = sideRows.slice();
   if (kind || filesAnyOpen()) {
-    // Both listings, each under its own name, and which of them the view above
-    // was opened from: two rows and one editor, so a restore that did not know
-    // whose it was would put it back in the wrong row (28-file-explorer.js).
+    // Both listings, each under its own name, with the files docked in them
+    // (28-file-explorer.js).
     view.files = filesStash("files");
     view.files2 = filesStash("files#2");
-    view.filesOwner = filesViewOwner;
   }
   if (kind === "editor") view.editor = edStash();
   else if (kind === "reader") view.reader = readerStash();
   else if (kind === "viewer") view.viewer = viewerStash();
-  // The brief whatever the kind: it is the kind when it is the top view, and it
-  // can also be up in one row with the editor it opened in the other
-  // (49-human-code.js). Under an editor in its own row it is not on screen, and
-  // it goes rather than being kept.
+  // The brief whatever the kind: under an editor opened over it
+  // (49-human-code.js) it is not on screen, and it goes rather than being kept.
   const brief = hcStash();
   if (brief) view.humancode = brief;
   // The pane goes down with the session it belongs to, both halves of it: the
@@ -519,7 +531,7 @@ function restoreFileView(session) {
     return;
   }
   if (view.files || view.files2) {
-    filesRestore(view.files, view.files2, view.filesOwner);
+    filesRestore(view.files, view.files2);
     // Every entry the view owned, in the order it was pushed and in the shape
     // its own push site uses: openExplorer's, one per level navigated into
     // (navigateDir's), then the single one the reader and the editor share.
@@ -542,21 +554,13 @@ function restoreFileView(session) {
   // Every row that was put away is back by now, stacked in the order the
   // restores above happen to run in rather than the order it was left in.
   if (view.side) sideOrder(view.side);
-  // The brief first, since it can be up beside any of the others; on an entry
-  // of its own when it was the whole window, and then it was alone.
   if (view.humancode) {
-    if (!view.files || !view.files.docked) {
-      history.pushState({ humancode: true }, "", location.href);
-    }
+    history.pushState({ humancode: true }, "", location.href);
     hcRestore(view.humancode);
   }
   if (view.viewer) { viewerRestore(view.viewer); return; }
   if (!view.editor && !view.reader) return;
-  // A docked view pushed no entry of its own, so it gets none back — the pane
-  // under it is the same rule, a few lines up.
-  if (!view.files || !view.files.docked) {
-    history.pushState(view.editor ? { editor: true } : { reader: true }, "", location.href);
-  }
+  history.pushState(view.editor ? { editor: true } : { reader: true }, "", location.href);
   if (view.editor) edRestore(view.editor);
   else readerRestore(view.reader);
 }
@@ -591,15 +595,11 @@ function openTerminal(name, resumed) {
   // gate keeps the deep-link edge cases exactly as they were.
   if (isWideLayout() && !resumed) {
     const kind = fileViewKind();
-    // A view seated in the pane owns no history entries (dockFileView,
-    // 28-file-explorer.js): there is nothing to spend and no pop to wait for,
-    // so it goes into the pane's own stash below and the switch happens here.
-    const docked = !!dockedFileView();
     // A full-screen view opened from a terminal is that session's own: put it
     // away rather than tearing it down, spend the entries it owns, and finish
     // the switch when their pop lands. Nothing is discarded, so nothing is
     // asked.
-    if (kind && !docked && filesFullOrigin() === "screen-term" && currentSession) {
+    if (kind && filesFullOrigin() === "screen-term" && currentSession) {
       // Tapping the row that is already open: the pane is this session's, and
       // so is the view on it. There is nothing to switch away from — and a
       // stash made here would be one for a session that is on screen, which
@@ -616,33 +616,30 @@ function openTerminal(name, resumed) {
     // terminal's view too, and is put away under the rule above. It owns no
     // entry, so there is nothing to spend and no pop to wait for: it goes into
     // the stash here, the docked pane's way, and the switch carries on.
-    if (kind === "viewer" && !docked && currentSession
+    if (kind === "viewer" && currentSession
         && $("screen-term").classList.contains("active")) {
       if (name === currentSession) return;
       stashFileView(currentSession, kind);
     }
     // A full-screen view opened from the session list belongs to no session —
     // there is no terminal under it to come back to — so it closes on the
-    // spot, with a dirty buffer getting the same say its own back gives it. A
-    // docked one stands aside: it is the pane's, and the pane is stashed.
-    if (!docked) {
-      if (kind === "reader") closeReader();
-      // Still up only when no stash above took it.
-      if ($("viewer").classList.contains("show")) hideImage();
-      if ($("screen-editor").classList.contains("active")) {
-        // A waiting save still going into the store: the switch is made
-        // again once the editor may go (edMayLeave).
-        const ok = edMayLeave((yes) => {
-          if (!yes || !$("screen-editor").classList.contains("active")) return;
-          closeEditor();
-          openTerminal(name, resumed);
-        });
-        if (!ok) return;
+    // spot, with a dirty buffer getting the same say its own back gives it.
+    if (kind === "reader") closeReader();
+    // Still up only when no stash above took it.
+    if ($("viewer").classList.contains("show")) hideImage();
+    if ($("screen-editor").classList.contains("active")) {
+      // A waiting save still going into the store: the switch is made
+      // again once the editor may go (edMayLeave).
+      const ok = edMayLeave((yes) => {
+        if (!yes || !$("screen-editor").classList.contains("active")) return;
         closeEditor();
-      }
-      // After the editor, which brings back a brief it was opened over.
-      if ($("screen-humancode").classList.contains("active")) closeHumanCode();
+        openTerminal(name, resumed);
+      });
+      if (!ok) return;
+      closeEditor();
     }
+    // After the editor, which brings back a brief it was opened over.
+    if ($("screen-humancode").classList.contains("active")) closeHumanCode();
     // The docked explorer is the terminal's own pane rather than a screen over
     // it, and the pane is the leaving session's: the folder and the claim on
     // the slot both go into that session's stash, and the tapped session
@@ -652,13 +649,11 @@ function openTerminal(name, resumed) {
     if (filesAnyDocked()) {
       if (name !== currentSession) {
         closePathEdit();
-        // Whatever the pane is showing over its listing goes into the record
-        // with the folder: both halves are this session's view of it.
+        // The file the pane is showing goes into the record with the folder
+        // (filesStash): both are this session's view of it.
         if (currentSession) stashFileView(currentSession, kind);
-        // No session to keep it for, so it is dropped rather than stashed —
-        // and a docked editor gets its say about unsaved work first.
-        else if (closeDockedFileView(null, () => openTerminal(name, resumed))) filesTeardown();
-        else return;
+        // No session to keep it for, so it is dropped rather than stashed.
+        else filesTeardown();
       }
     } else if (filesFullScreen()) {
       // Not arriving via back — no pop happened — so the address field (if
@@ -796,9 +791,8 @@ function closeTerminal(skipReload) {
   // is never left holding a pane and reopening this session — and only this
   // session — brings it up again.
   if (currentSession && (filesAnyDocked() || diffAnyOpen())) {
-    // And the file the pane was showing over its listing, which is the same
-    // session's. Nothing is discarded by a stash, so nothing is asked.
-    stashFileView(currentSession, dockedFileView() ? fileViewKind() : null);
+    // Nothing is discarded by a stash, so nothing is asked.
+    stashFileView(currentSession, null);
   }
   currentSession = null;
   // Same as the session switch above: an intentional close is a hidden, or
@@ -1136,14 +1130,12 @@ window.addEventListener("popstate", (e) => {
   }
   // A full-screen editor or reader leaves the terminal .active underneath, so
   // "a terminal is on screen" no longer means "this pop is the terminal's":
-  // those two answer their own pop, in the explorer's handler. Seated in the
-  // pane they own no entry at all, so the pop is the terminal's after all and
-  // the pane goes down with the session, file view and folder together.
-  if (!dockedFileView()) {
-    if ($("screen-editor").classList.contains("active")) return;
-    if ($("screen-reader").classList.contains("active")) return;
-    if ($("screen-humancode").classList.contains("active")) return;
-  }
+  // those two answer their own pop, in the explorer's handler. A docked file
+  // owns no entry at all, so the pop is the terminal's after all and the pane
+  // goes down with the session, file and folder together.
+  if ($("screen-editor").classList.contains("active")) return;
+  if ($("screen-reader").classList.contains("active")) return;
+  if ($("screen-humancode").classList.contains("active")) return;
   if ($("screen-term").classList.contains("active")) closeTerminal();
 });
 

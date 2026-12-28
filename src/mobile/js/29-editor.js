@@ -482,7 +482,12 @@ function edDefineVimEx() {
 //
 // opts.returnTo, {show()}, is the screen the editor was opened over, put back
 // when the editor closes in place of the listing (closeEditor).
+//
+// Beside a terminal the file opens in the docked explorer instead, as a tab of
+// its workspace (filesTabPane, 28-file-explorer.js), whose tab is the answer.
 async function openEditor(path, opts) {
+  const at = filesTabPane(opts && opts.pane);
+  if (at) return at.openTab(path, "editor", opts);
   usageCount("editor");
   // The computer the open is for: one switched to while it waits on a read
   // gets no buffer built from this one's file or drafts (draftAway).
@@ -531,13 +536,9 @@ async function openEditor(path, opts) {
   edSyncVimButton();
   if (cfg.editorVimOn) { edDefineVimEx(); edLoadVimrc(); }
 
-  // In the pane if that is where the file was tapped, over the whole window
-  // otherwise (dockFileView, 28-file-explorer.js). Docked it pushes no entry:
-  // every other interaction in the pane pushes none either, and back beside a
-  // live terminal is the terminal's.
-  const docked = dockFileView($("screen-editor"), opts && opts.pane);
+  coverFiles();
   $("screen-editor").classList.add("active");
-  if (!docked && !(opts && opts.noHistory)) {
+  if (!(opts && opts.noHistory)) {
     history.pushState({ editor: true }, "", location.href);
   }
   // Once the screen is showing: a view that is not displayed has no heights to
@@ -750,9 +751,6 @@ function edStash() {
   edReturn = null;
   edSetDirty(false);
   $("screen-editor").classList.remove("active");
-  // The shape goes with the screen rather than into the record: the restore
-  // asks the pane it comes back to, which is the pane this session left.
-  $("screen-editor").classList.remove("docked");
   return s;
 }
 
@@ -769,7 +767,7 @@ function edRestore(s) {
   if (s.rec) draftAdopt(s.rec, edRec);
   edSyncWrapButton();
   edSyncVimButton();
-  dockFileView($("screen-editor"));
+  coverFiles();
   $("screen-editor").classList.add("active");
   // Deliberately not focused: a freshly opened editor is not either, and a
   // restore that raised the soft keyboard would be a tablet's rude surprise.
@@ -842,13 +840,11 @@ function closeEditor() {
   const el = $("screen-editor");
   el.classList.remove("active");
   // Opened over another screen (opts.returnTo), it is that screen that comes
-  // back rather than the listing: full screen the listing stays as it was,
-  // under that screen, and docked only the pane's own hold on the editor is let
-  // go, which brings no listing up anyway.
+  // back rather than the listing, which stays as it was, under that screen.
   const back = edReturn;
   edReturn = null;
-  if (!back || el.classList.contains("docked")) undockFileView(el);
   if (back) back.show();
+  else uncoverFiles();
   if (edRec) { edDropView(edRec); edRec = null; }
   edView = null;
   edSetDirty(false);
@@ -859,31 +855,9 @@ function closeEditor() {
   if (dir) loadDir(dir);
 }
 
-// Docked, the view pushed no entry, so there is no pop to answer: the question
-// about unsaved work is asked here instead and a "stay" is the whole of what
-// the press does. False says the editor is staying, which every caller has to
-// stand down for: also while a waiting save's text is still going into the
-// store, after which the editor closes and `again`, the caller's own action
-// run anew, finishes what the press started (edMayLeave, which drops it if
-// another computer came into force meanwhile).
-function editorCloseDocked(again) {
-  const ok = edMayLeave((yes) => {
-    if (!yes) return;
-    closeEditor();
-    if (again) again();
-  });
-  if (!ok) return false;
-  closeEditor();
-  return true;
-}
-
-// The one way out, whichever shape the editor is in: full screen it spends the
-// entry it owns and editorPopped answers the pop, docked there is no entry and
-// the close happens here. The back arrow and vim's :q share it.
-function editorLeave() {
-  if ($("screen-editor").classList.contains("docked")) editorCloseDocked();
-  else history.back();
-}
+// The way out: the entry the screen owns is spent and editorPopped answers the
+// pop. The back arrow and vim's :q share it.
+function editorLeave() { history.back(); }
 
 $("btn-editor-back").addEventListener("click", editorLeave);
 $("btn-editor-save").addEventListener("click", () => editorSave());

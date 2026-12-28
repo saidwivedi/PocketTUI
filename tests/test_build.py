@@ -396,7 +396,7 @@ def test_the_pane_carries_the_way_out_of_the_pane(doc):
     assert 'data-more="Open in your browser"' not in doc
     assert ':is(#screen-browser, #screen-browser-2).docked #browser-zoom-wrap { display: none; }' in doc
     assert ':is(#screen-browser, #screen-browser-2).docked :is(#browser-zoom-wrap, #btn-browser-out) { display: none; }' not in doc
-    assert 'const keys = [...pane.querySelectorAll("[data-more]")].filter((k) => !k.hidden' in doc
+    assert 'const keys = [...pane.querySelectorAll("[data-more], [data-more-narrow]")].filter((k) => !k.hidden' in doc
     assert "#btn-browser-out[hidden] { display: none; }" in doc
     # Nothing to hand over is the one state it is not in: a tab with no address
     # yet, which is what a new tab is until it lands somewhere.
@@ -979,10 +979,9 @@ const full = [];
 function sideSetFull(pane, on) {{ full.push([pane, on]); }}
 function sideClaim() {{ return true; }}
 function sideDrop() {{}}
-function workspace() {{ return {{ setOn() {{}} }}; }}
-function filesEls() {{ return []; }}
+function workspace() {{ return {{ setOn() {{}}, beforeResize() {{}}, afterResize() {{}} }}; }}
 const cls = () => ({{ add() {{}}, remove() {{}}, toggle() {{}} }});
-const root = {{ classList: cls() }};
+const root = {{ classList: cls(), querySelectorAll: () => [] }};
 function q() {{ return {{ style: {{}} }}; }}
 function $() {{ return {{ classList: cls() }}; }}
 function clearRefState() {{}}
@@ -1649,39 +1648,15 @@ def _explorer_popstate(doc):
     return doc[at:doc.index("\n});\n", at) + 5]
 
 
-def test_the_cross_over_a_docked_file_closes_the_file_not_the_pane(doc, tmp_path):
+def test_the_cross_over_a_docked_file_closes_the_file_not_the_pane(doc):
     """Founder, 2026-09-25: closing a PDF opened in the docked explorer closed
-    the whole pane. The editor's, the reader's, the viewer's and the human-code
-    brief's cross put that file away (the back arrow's and Escape's close) and
-    leave the listing it came from; only the listing's own cross closes the
-    pane. Each cross closes its own view, since the brief can be up in one row
-    with an editor in the other."""
-    views = ["screen-editor", "screen-reader", "viewer", "screen-humancode"]
-    loop = _js_chunk(doc, "for (const name of %s) {" % json.dumps(views))
-    out = _node_json(tmp_path, "cross.mjs", f"""
-const calls = [];
-const btns = {{}};
-function mk(cls) {{ const b = {{ cls, on: {{}},
-  addEventListener(ev, fn) {{ this.on[ev] = fn; }} }}; return b; }}
-function $(name) {{
-  btns[name] = btns[name] || {{ ".dock-expand": [mk("expand")], ".dock-close": [mk("close")] }};
-  return {{ name, querySelectorAll: (sel) => btns[name][sel] || [] }};
-}}
-let filesViewOwner = "files#2";
-const filesPanes = {{}};
-function refit() {{}}
-function closeFileView(el) {{ calls.push("file " + el.name); return true; }}
-function closeDockedFiles(id) {{ calls.push("pane " + id); }}
-{loop}
-for (const name of {json.dumps(views)}) btns[name][".dock-close"][0].on.click();
-console.log(JSON.stringify(calls));
-""")
-    assert out == ["file " + v for v in views]
-    for view in views:
-        at = doc.index(f'id="{view}"')
-        bar = doc[at:doc.index('dock-close"', at) + 200]
-        assert 'aria-label="Close this file"' in bar
-    # The listing's own cross is still the pane's way out.
+    the whole pane. The file's cross is its chip's, which closes that tab and
+    leaves the listing it came from (drop shows the listing again, or the brief
+    the file covered); the bar's own cross is the pane's way out."""
+    assert 'aria-label="Close this file"' not in doc
+    drop = _ws_inner(doc, "drop")
+    assert ("if (tab === solo) showSolo(tab.over && !tab.over.closed ? tab.over : null);"
+            in drop)
     assert 'id="btn-files-close"' in doc
     assert ('for (const btn of root.querySelectorAll(".dock-close")) {\n'
             '  btn.addEventListener("click", () => closeDockedFiles());') in doc
@@ -1802,7 +1777,8 @@ function toast(t) { calls.push("toast " + t); }
 function edSetDirty() {}
 function edSyncWrapButton() {}
 function edSyncVimButton() {}
-function dockFileView() { return false; }
+function filesTabPane() { return null; }
+function coverFiles() {}
 async function draftLookup() { return null; }
 function draftApply() {}
 function draftAway() { return false; }
@@ -1925,21 +1901,16 @@ console.log(JSON.stringify({{ atMissing, quiet, viaPane, disk, urls, calls }}));
                            "api/fs/read?path=%2Fr%2Fa.py"]
 
 
-@pytest.mark.parametrize("docked", [False, True])
-def test_an_editor_opened_over_another_screen_hands_back_to_it(doc, tmp_path, docked):
-    """returnTo.show() runs on close in place of the listing coming back: full
-    screen undockFileView (whose job there is re-activating the listing) is not
-    called; docked it still lets the pane's hold go. It is spent by the close,
-    and a stash drops it."""
+def test_an_editor_opened_over_another_screen_hands_back_to_it(doc, tmp_path):
+    """returnTo.show() runs on close in place of the listing coming back
+    (uncoverFiles). It is spent by the close, and a stash drops it."""
     out = _node_json(tmp_path, "edret.mjs", f"""
 const calls = [];
 let edRec = {{ rec: 1 }}, edView = {{}}, edPath = "/r/a.py", edDirty = false;
 let edReturn = {{ show: () => calls.push("show") }};
-const cls = new Set(["active"{', "docked"' if docked else ''}]);
-const el = {{ classList: {{ remove: (c) => cls.delete(c), contains: (c) => cls.has(c),
-                          add: (c) => cls.add(c) }} }};
+const el = {{ classList: {{ remove() {{}} }} }};
 function $(id) {{ return el; }}
-function undockFileView(e) {{ calls.push("undock"); cls.delete("docked"); }}
+function uncoverFiles() {{ calls.push("uncover"); }}
 function edDropView() {{ calls.push("drop"); }}
 function edSetDirty() {{}}
 function filesActivePath() {{ return ""; }}
@@ -1951,11 +1922,8 @@ closeEditor();
 const second = calls.splice(0);
 console.log(JSON.stringify({{ first, second, ret: edReturn }}));
 """)
-    if docked:
-        assert out["first"] == ["undock", "show", "drop"]
-    else:
-        assert out["first"] == ["show", "drop"]
-    assert out["second"] == ["undock"] and out["ret"] is None
+    assert out["first"] == ["show", "drop"]
+    assert out["second"] == ["uncover"] and out["ret"] is None
     stash = _js_chunk(doc, "function edStash(")
     assert "edReturn = null;" in stash
 
@@ -1997,7 +1965,6 @@ const root = {{ classList: cls(["active"]) }};
 let filesDocked = false, filesClosing = false;
 let filesStack = {json.dumps(["/h", "/h/a"][:depth])};
 let filesPath = filesStack[filesStack.length - 1];
-function dockedFileView() {{ return null; }}
 function editorPopped() {{ calls.push("editor"); }}
 function closeReader() {{ calls.push("reader"); }}
 function hideImage() {{ calls.push("hide"); }}
@@ -2024,33 +1991,23 @@ def test_a_full_screen_file_view_gives_the_listing_its_scroll_back(doc, tmp_path
     it takes the page, so closing one used to land at the top of the folder.
     Where the listing was is kept when a view covers it and put back when the
     view goes; the reader handing its screen to the editor keeps the first
-    reading, and a docked view never touches the page's scroll."""
+    reading."""
     assert "\nlet filesCoveredScroll = null;\n" in doc
-    chunk = ("let filesCoveredScroll = null;\n" + _js_chunk(doc, "function dockFileView(")
-             + "\n" + _js_chunk(doc, "function undockFileView("))
+    chunk = ("let filesCoveredScroll = null;\n" + _js_chunk(doc, "function coverFiles(")
+             + "\n" + _js_chunk(doc, "function uncoverFiles("))
     out = _node_json(tmp_path, "scroll.mjs", f"""
 const log = [];
-let active = true, docked = false;
+let active = true;
 const window = {{ scrollY: 640, scrollTo(x, y) {{ log.push(y); this.scrollY = y; }} }};
-const filesPanes = {{ files: {{ isOpen: () => active, setActive: (on) => {{ active = on; }},
-  isDocked: () => docked }} }};
-function filesActive() {{ return filesPanes.files; }}
-function filesSetViewOwner() {{}}
-const mk = () => {{ const s = new Set(); return {{ classList: {{
-  add: (c) => s.add(c), remove: (c) => s.delete(c), contains: (c) => s.has(c) }} }}; }};
-const reader = mk(), editor = mk();
+const filesPanes = {{ files: {{ isOpen: () => active, setActive: (on) => {{ active = on; }} }} }};
 {chunk}
-dockFileView(reader);            // covers the listing at 640
-window.scrollY = 0;              // the reader's page
-dockFileView(editor);            // Edit: the listing is already covered
-undockFileView(editor);          // back to the listing
-const full = [active, log.slice()];
-docked = true; log.length = 0;
-dockFileView(reader); undockFileView(reader);
-console.log(JSON.stringify({{ full, docked: log }}));
+coverFiles();            // the reader covers the listing at 640
+window.scrollY = 0;      // the reader's page
+coverFiles();            // Edit: the listing is already covered
+uncoverFiles();          // back to the listing
+console.log(JSON.stringify([active, log]));
 """)
-    assert out["full"] == [True, [640]]
-    assert out["docked"] == []
+    assert out == [True, [640]]
 
 
 def _files_last_store(doc):
@@ -2189,7 +2146,7 @@ def test_following_after_a_reopen_waits_for_the_terminal_to_move(doc, tmp_path, 
 const cls = () => ({{ classList: {{ contains: () => false }} }});
 function $(id) {{ return cls(); }}
 function q(id) {{ return cls(); }}
-let filesDocked = true, filesRef = "";
+let filesDocked = true, filesRef = "", ws = null;
 let filesStack = ["/h/p/deep"], filesPath = "/h/p/deep";
 let filesSyncedCwd = "/h/p", filesHeldAt = "/h/p/deep";
 let answer = "";
@@ -2583,7 +2540,7 @@ def test_the_explorer_head_has_a_refresh_key(doc):
     the listing reloads, at a ref as well since fsList reads the ref."""
     tools = doc[doc.index('<span class="files-tools">'):]
     assert tools.index('id="btn-files-refresh"') < tools.index('id="btn-files-add"')
-    assert ('<button class="icon-btn" id="btn-files-refresh" aria-label="Refresh"\n'
+    assert ('<button class="icon-btn" id="btn-files-refresh" aria-label="Refresh" data-more-narrow\n'
             '            title="Refresh"><svg><use href="#i-m-reload"/></svg></button>') in doc
     at = doc.index('q("btn-files-refresh").addEventListener("click", async () => {')
     handler = doc[at:doc.index("\n});\n", at)]
@@ -2929,9 +2886,9 @@ USAGE_HOOKS = (
     ("function sideClaim(id, opts) {", "side2"),
     ("function startRecording() {", "voice"),
     ("function openSettings(firstRun, tab) {", "settings"),
-    ("async function openReader(path, pane) {", "reader"),
+    ("async function openReader(path) {", "reader"),
     ("async function openEditor(path, opts) {", "editor"),
-    ("function showImage(path, pane) {", "viewer"),
+    ("function showImage(path) {", "viewer"),
     ("async function openPdf(path) {", "viewer"),
     ("function openSearch() {", "search"),
     ("async function createAndOpenSession(base, exact, start) {", "newsess"),
@@ -4130,7 +4087,7 @@ def test_a_copy_of_an_expanded_explorer_leaves_the_workspace_behind(doc):
     listing goes back where the markup has it and the copied workspace, its
     class and its tree width are dropped, so the copy builds its own."""
     make = _js_chunk(doc, "function filesMakeAt(")
-    assert '"side-top", "side-bot", "side-hidden", "ws-on");' in make
+    assert '"side-top", "side-bot", "side-hidden", "ws-on", "ws-file");' in make
     assert ('    cloneWs.before(clone.querySelector(".files-wrap"));\n'
             "    cloneWs.remove();") in make
     assert 'clone.style.removeProperty("--ws-tree-w");' in make
@@ -4568,9 +4525,9 @@ def test_an_expanded_explorer_keeps_the_listing_out_of_view_and_says_how_to_open
     ws = _js_chunk(doc, "function makeWorkspace(")
     assert "folderTab" not in ws and "pinned" not in ws
     assert 'const hold = el("div", { class: "ws-hold" });\n  hold.hidden = true;' in ws
-    on = ws[ws.index("function setOn("):]
-    on = on[:on.index("\n  }\n")]
-    assert "hold.appendChild(wrap);" in on and "wsEl.before(wrap);" in on
+    stow = _ws_inner(doc, "stow")
+    assert "hold.appendChild(wrap);" in stow and "wsEl.before(wrap);" in stow
+    assert "stow(true);" in _ws_inner(doc, "setOn")
     assert 'el("div", { class: "ws-empty" }, "Select a file in the tree to open it")' in ws
     assert '.ws-group.ws-none .ws-empty { display: flex; }' in doc
     un = ws[ws.index("function unsplit("):]
@@ -4590,7 +4547,7 @@ def test_closing_the_pane_asks_once_about_unsaved_tabs(doc, tmp_path, answer):
     close = _js_chunk(doc, "function closeDockedFiles() {")
     out = _node_json(tmp_path, "close.mjs", f"""
 const calls = [];
-let filesDocked = true, filesViewOwner = null, filesOrigin = "screen-term";
+let filesDocked = true, filesOrigin = "screen-term";
 let filesStack = ["/h"], filesHeldAt = "";
 const id = "files";
 const root = {{ classList: {{ remove: (c) => calls.push("rm " + c) }} }};
@@ -4599,7 +4556,6 @@ let ws = {{
   askDiscardAll: async () => {{ calls.push("ask"); return {json.dumps(answer)}; }},
   destroy() {{ calls.push("destroy"); }},
 }};
-function closeDockedFileView() {{ return true; }}
 function filesHistoryEnd() {{}}
 function closeFilesMenus() {{}}
 function closePathEdit() {{}}
@@ -4902,7 +4858,8 @@ def test_the_docked_explorer_says_its_mode(doc):
     assert 'seg.setAttribute("aria-selected", sel ? "true" : "false");' in sync
     css = (SRC / "styles.css").read_text(encoding="utf-8")
     assert ":is(#screen-files, #screen-files-2) :is(.dock-term, .dock-wrap) { display: none; }" in css
-    assert ":is(#screen-files, #screen-files-2).ws-on :is(.dock-term, .dock-wrap) { display: inline-flex; }" in css
+    assert (":is(#screen-files, #screen-files-2).ws-on .dock-term,\n"
+            "  :is(#screen-files, #screen-files-2):is(.ws-on, .ws-file) .dock-wrap { display: inline-flex; }") in css
     assert 'id="btn-files-term-panel"' in doc and 'querySelectorAll(".dock-term")' in doc
     # The workspace's Wrap key runs the editor header's own handler.
     assert 'class="icon-btn dock-wrap" aria-pressed="false"' in doc
@@ -4914,6 +4871,153 @@ def test_the_docked_explorer_says_its_mode(doc):
     assert 'querySelectorAll(".dock-vim")) {\n  btn.addEventListener("click", () => edToggleVim());' in doc
     assert '$("btn-editor-vim").addEventListener("click", edToggleVim);' in doc
     assert ":is(#screen-files, #screen-files-2) .dock-vim { display: none; }" in css
+
+# ---- a file docked (47-workspace.js) ----------------------------------------
+# Founder, 2026-12-28: a file opened from the docked explorer is in the same
+# frame as in the expanded one. It is a tab of the pane's workspace, drawn alone.
+_WS_SOLO_HARNESS = """
+const log = [];
+const cls = (name) => ({ set: new Set(), toggle(c, v) { v ? this.set.add(c) : this.set.delete(c); },
+  add(c) { this.set.add(c); }, remove(c) { this.set.delete(c); }, contains(c) { return this.set.has(c); } });
+const root = { classList: cls() };
+const hold = { kids: [], appendChild(n) { this.kids.push(n); n.parentNode = hold; } };
+const wrap = { parentNode: null, scrollTop: 300 };
+const wsEl = { before(n) { hold.kids.pop(); n.parentNode = null; n.scrollTop = 0; } };
+const cfg = {}, WS_TREE_W = 240;
+const ctx = { path: () => "/h", relist: () => log.push("relist") };
+const poller = { stop() {} };
+let on = false, attached = true, solo = null, listAt = null, wrote = false, treeW = 1, scp = null;
+let focusGroup = null, answer = true;
+const groups = [], cols = [], byPath = new Map();
+const mkGroup = () => {
+  const c = { el: { classList: cls() }, groups: [] };
+  const g = { el: { classList: cls() }, tabs: [], active: null, col: c };
+  c.groups.push(g); cols.push(c); groups.push(g); return g;
+};
+const mkTab = (g, path, extra) => {
+  const t = Object.assign({ path, key: path, group: g, closed: false, dirty: false, kept: on,
+                            over: null, ready: true }, extra);
+  g.tabs.push(t); g.active = t; byPath.set(path, t); return t;
+};
+function fileTabs() { return groups.flatMap((g) => g.tabs); }
+function activate(t) { t.group.active = t; focusGroup = t.group; }
+async function close(t) {
+  log.push("close " + t.path);
+  if (t.dirty && !answer) return;
+  t.closed = true; byPath.delete(t.key);
+  t.group.tabs.splice(t.group.tabs.indexOf(t), 1); t.group.active = t.group.tabs[0] || null;
+  if (t === solo) showSolo(t.over && !t.over.closed ? t.over : null);
+}
+function briefKeep() {} function briefBack() {} function pauseMedia(t) { log.push("pause " + t.path); }
+function paintListing() {} function syncWrap() {} function syncVim() {} function relayout() {}
+function movedFromOutside() { return false; } function rootAt() {} function reveal() {}
+function kickStatus() {} function endDrag() {} function applyTreeW() {}
+const view = () => ({ on, solo: solo && solo.path, file: root.classList.contains("ws-file"),
+  hidden: wrap.parentNode === hold, y: wrap.scrollTop, tabs: fileTabs().map((t) => t.path),
+  front: groups.map((g) => g.el.classList.contains("ws-front")) });
+"""
+
+
+def _ws_solo(doc, tmp_path, body):
+    fns = "\n".join(_ws_inner(doc, n) for n in (
+        "frontTab", "stow", "showSolo", "drawSolo", "back", "leaveSolo", "setOn"))
+    return _node_json(tmp_path, "wssolo.mjs", _WS_SOLO_HARNESS + fns + "\nconst out = {};\n"
+                      + body + "\nconsole.log(JSON.stringify(out));\n")
+
+
+def test_a_docked_file_is_the_workspace_s_tab_and_goes_back_to_the_listing(doc, tmp_path):
+    """Shown, the listing waits in the holder; back closes a tab that has only
+    ever been docked and leaves the listing at its scroll. An expand takes the
+    tab along, and once it has been there back only puts it out of view."""
+    out = _ws_solo(doc, tmp_path, """
+const g = mkGroup();
+showSolo(mkTab(g, "/a")); out.shown = view();
+out.went = await back(); out.back = view();
+showSolo(mkTab(g, "/b")); setOn(true); out.on = view();
+setOn(false); out.shrunk = view();
+await back(); out.kept = view();
+out.closes = log.filter((l) => l.startsWith("close"));
+""")
+    assert out["shown"] == {"on": False, "solo": "/a", "file": True, "hidden": True, "y": 300,
+                            "tabs": ["/a"], "front": [True]}
+    assert out["went"] is True
+    assert out["back"] == {"on": False, "solo": None, "file": False, "hidden": False, "y": 300,
+                           "tabs": [], "front": [False]}
+    assert out["on"]["solo"] is None and not out["on"]["file"] and out["on"]["hidden"]
+    assert out["shrunk"]["solo"] == "/b" and out["shrunk"]["file"] and out["shrunk"]["hidden"]
+    assert out["kept"]["tabs"] == ["/b"] and out["kept"]["solo"] is None
+    assert not out["kept"]["hidden"]
+    assert out["closes"] == ["close /a"]
+
+
+def test_a_shrink_keeps_the_group_last_pressed_in_and_a_stay_keeps_the_file(doc, tmp_path):
+    """With a split, the front tab of the group last pressed in is the one that
+    stays; with no tab the listing shows. A stay at the unsaved question leaves
+    the file up, and a file over a brief leads back to the brief."""
+    out = _ws_solo(doc, tmp_path, """
+const g = mkGroup(), h = mkGroup();
+setOn(true); setOn(false); out.empty = view();
+setOn(true); mkTab(g, "/a"); mkTab(h, "/b"); focusGroup = g;
+setOn(false); out.split = view();
+out.media = log.filter((l) => l.startsWith("pause"));
+await back();
+answer = false;
+showSolo(mkTab(g, "/c", { dirty: true }));
+out.stay = [await leaveSolo(null), solo.path];
+answer = true;
+out.left = [await leaveSolo(null), solo];
+const brief = mkTab(g, "/r.humancode"); showSolo(brief);
+showSolo(mkTab(g, "/r/x.py", { over: brief }));
+await back(); out.brief = solo.path;
+""")
+    assert out["empty"]["solo"] is None and not out["empty"]["hidden"]
+    assert out["split"]["solo"] == "/a" and out["split"]["front"] == [True, False]
+    assert out["media"] == ["pause /b"]
+    assert out["stay"] == [False, "/c"] and out["left"] == [True, None]
+    assert out["brief"] == "/r.humancode"
+
+
+def test_the_docked_file_is_the_workspace_with_its_tree_and_other_tabs_hidden(doc):
+    """The same band and body, never a restyled copy: the compact state only
+    hides (tree, seams, the other columns, groups and chips), and the docked
+    singletons' shape is gone from the stylesheet and the page. Every way in
+    asks the pane first (filesTabPane)."""
+    css = (SRC / "styles.css").read_text(encoding="utf-8")
+    assert ":is(#screen-files, #screen-files-2):is(.ws-on, .ws-file) > .ws {" in css
+    assert ("  .ws-file :is(.ws-tree, .ws-seam, .ws-col:not(.ws-front), .ws-group:not(.ws-front),\n"
+            "               .ws-tabs .tab-chip:not(.on)) { display: none; }") in css
+    for sel in ("#screen-editor.docked", "#screen-reader.docked", "#screen-humancode.docked",
+                "#viewer.docked"):
+        assert sel not in css, sel
+    for head in ("async function openEditor(", "function showImage("):
+        assert "filesTabPane(" in _js_chunk(doc, head), head
+    entry = _js_chunk(doc, "function openEntry(")
+    assert entry.index("if (filesDocked) { openTab(full); return; }") < entry.index("showImage(full)")
+
+
+def test_the_tab_band_has_the_front_file_s_keys(doc, tmp_path):
+    """Save for a file that can be written, armed while it is dirty; Edit for a
+    Markdown page; Download for a file on the disk, so not at a ref, for a diff
+    or for a new file never saved."""
+    out = _node_json(tmp_path, "wskeys.mjs", _ws_inner(doc, "syncKeys") + """
+const show = (t) => {
+  const k = { save: {}, edit: {}, download: {} };
+  syncKeys({ active: t, keys: k });
+  return [!k.save.hidden, !k.save.disabled, !k.edit.hidden, !k.download.hidden];
+};
+const ed = { kind: "editor", path: "/a", rec: {}, ready: true };
+console.log(JSON.stringify([
+  show(null), show(ed), show({ ...ed, dirty: true }), show({ ...ed, dirty: true, saving: {} }),
+  show({ ...ed, rec: { readOnly: true }, ref: "abc" }), show({ ...ed, rec: { readOnly: true }, atRef: true }),
+  show({ ...ed, dirty: true, unborn: true }), show({ kind: "reader", path: "/a.md", ready: true }),
+  show({ kind: "media", path: "/a.png", ready: true }), show({ kind: "gitdiff", path: "/a", ready: true }),
+]));
+""")
+    assert out == [
+        [False, False, False, False], [True, False, False, True], [True, True, False, True],
+        [True, False, False, True], [False, False, False, False], [False, False, False, False],
+        [True, True, False, False], [False, False, True, True], [False, False, False, True],
+        [False, False, False, False]]
 
 
 # ---- the human-code brief (49-human-code.js, vendor/human-code.js) ----------
@@ -4989,20 +5093,19 @@ def test_a_brief_opens_after_the_html_rule_and_before_the_editor(doc):
     """At a ref it falls through to the editor as JSON, the html rule's way."""
     body = _js_chunk(doc, "function openEntry(")
     html = body.index("if (FILES_HTML_RE.test(e.name) && !filesRef)")
-    brief = body.index("if (HC_BRIEF_RE.test(full) && !filesRef) { openHumanCode(full, self()); return; }")
-    editor = body.index("openEditor(full, { pane: self() });")
+    brief = body.index("if (HC_BRIEF_RE.test(full) && !filesRef) { openHumanCode(full); return; }")
+    editor = body.index("openEditor(full);")
     assert html < brief < editor
 
 
 def test_every_reader_hook_has_a_human_code_twin(doc):
-    """The brief is hosted the way the reader is: every stylesheet selector
-    naming #screen-reader has the same selector for #screen-humancode, and every
-    line of the explorer and the rail stash that names the reader's screen has
-    the brief's within three lines of it. The screen carries the reader's dock
-    keys."""
+    """The brief's screen is hosted the way the reader's is: every stylesheet
+    selector naming #screen-reader has the same selector for #screen-humancode,
+    and every line of the explorer and the rail stash that names the reader's
+    screen has the brief's within three lines of it."""
     css = (SRC / "styles.css").read_text(encoding="utf-8")
     sels = set(re.findall(r"[^,{}\n]*#screen-reader\b[^,{}\n]*", css))
-    assert len(sels) >= 12
+    assert sels
     missing = sorted(s.strip() for s in sels
                      if s.replace("#screen-reader", "#screen-humancode") not in css)
     assert not missing, missing
@@ -5014,14 +5117,12 @@ def test_every_reader_hook_has_a_human_code_twin(doc):
             near = "\n".join(lines[max(0, i - 3):i + 4])
             assert '"screen-humancode"' in near, (frag, i + 1, lines[i])
     bar = doc[doc.index('id="screen-humancode"'):doc.index('id="hc-host"')]
-    for key in ('class="dock-split-wrap dock-only"', 'class="icon-btn dock-swap"',
-                'class="icon-btn dock-only dock-expand"', 'class="icon-btn dock-only dock-close"',
-                'id="btn-hc-back"', 'id="hc-at"', 'data-at="pinned"', 'data-at="now"',
+    for key in ('id="btn-hc-back"', 'id="hc-at"', 'data-at="pinned"', 'data-at="now"',
                 'id="hc-more-refresh"'):
         assert key in bar, key
-    # The two lists the brief joins, and the edge swipe.
-    assert 'for (const id of ["screen-editor", "screen-reader", "viewer", "screen-humancode"]) {' in _js_chunk(doc, "function dockedFileView(")
-    assert 'if (hcOwner === id) out.push($("screen-humancode"));' in doc
+    # The more menu's refresh row for a brief in the pane, and the edge swipe.
+    assert 'class="icon-btn dock-hc-cmd"' in doc
+    assert 'querySelectorAll(".dock-hc-cmd")) {\n  btn.addEventListener("click", () => hcAskRefreshCmd());' in doc
     assert 'attachEdgeSwipe($("screen-humancode"), () => history.back());' in doc
     assert 'if ($("screen-humancode").classList.contains("active")) return "humancode";' in _js_chunk(doc, "function fileViewKind(")
     # The page and its faces are the app's; the code's colours and the accent
@@ -5305,7 +5406,7 @@ def test_a_brief_tab_is_the_screen_s_viewer_with_the_screen_s_hooks(doc):
         assert re.search(r"^(?:async )?function " + name + r"\(", hc, re.M), name
     assert not re.search(r"^\s*(?:async )?function hc\w*\(", ws, re.M)
     for call in ("hcIsBrief(brief)", "hcTooNew(brief)", "hcRecord(tab.path, brief)",
-                 "hcMountIn(host, b, (src) => briefOpen(tab, src), () => false)",
+                 "hcMountIn(host, b, (src) => briefOpen(tab, src), () => !on)",
                  "hcTarget(tab.hc.b, src)", "hcAskHunks(hc.b)", "hcPaintInto(hc.b, hc.view, hc.note)",
                  "hcAtPair(b)", 'host.querySelector(".hc header")',
                  "setInterval(() => briefPoll(tab), HC_POLL_MS)"):
@@ -5328,7 +5429,7 @@ def test_a_brief_tab_is_the_screen_s_viewer_with_the_screen_s_hooks(doc):
     # The poll is the screen's: strict capability, paced by the answer.
     poll = _js_chunk(doc, "async function hcAskHunks(")
     assert 'hasCapStrict("git_hunks")' in poll and "data.elapsed_ms" in poll
-    assert ("return on && attached && !tab.closed && tab.group.active === tab;"
+    assert ("return attached && !tab.closed && (on ? tab.group.active === tab : tab === solo);"
             in _ws_inner(doc, "briefShown"))
     # Its place is taken while it shows: before another tab covers it, before
     # a move, and before the pane narrows on a collapse (the browser's scroll
@@ -5355,6 +5456,10 @@ def test_a_tap_in_a_brief_tab_opens_beside_it(doc, tmp_path):
     out = _node_json(tmp_path, "wsbrief.mjs", _js_chunk(doc, "function wsBriefGroup(")
                      + _js_chunk(doc, "function wsTabKey(") + """
 const log = [];
+let on = true, solo = null, besides = false;
+const ctx = { openBeside: async (path, opts) => { log.push(["beside", path, opts]); return besides; } };
+function draftOwner() { return "o"; }
+function draftAway() { return false; }
 let groups, byPath, focusGroup = null, splitMakes, opened;
 const mkG = (name) => ({ name, tabs: [] });
 function makeSplit(dir, at) {
@@ -5401,6 +5506,12 @@ await run("openHere", (t, own) => { groups.push(mkG("b")); have(own, "/r/a.py");
 await run("pinnedIsItsOwnTab", () => { const c = mkG("c"); groups.push(mkG("b"), c); have(c, "/r/a.py"); },
           { file: "a.py", pinned: true });
 await run("nothing", () => {}, null);
+on = false;
+await run("dockedOver", (t) => { solo = t; }, { file: "a.py" });
+res.dockedOver.over = res.dockedOver.log[1][3].over === solo;
+delete res.dockedOver.log[1][3].over;
+besides = true;
+await run("dockedBeside", (t) => { solo = t; }, { file: "a.py" });
 console.log(JSON.stringify(res));
 """)
     now = {"line": 5, "lineEnd": 6}
@@ -5421,6 +5532,11 @@ console.log(JSON.stringify(res));
     assert out["pinnedIsItsOwnTab"]["log"] == [
         ["open", "/r/a.py", "editor", {"group": "b", **pinned}]]
     assert out["nothing"]["log"] == []
+    # Docked: the column's other row, or with none over the brief.
+    assert out["dockedOver"]["log"] == [["beside", "/r/a.py", now],
+                                        ["open", "/r/a.py", "editor", now]]
+    assert out["dockedOver"]["over"] is True
+    assert out["dockedBeside"]["log"] == [["beside", "/r/a.py", now]]
     fill = _ws_inner(doc, "fillTab")
     assert 'tab.ref ? await fsReadTextAt(path, tab.ref, opts.root || "")' in fill
     assert "edRangeExt(opts.line ? { line: opts.line, lineEnd: opts.lineEnd } : null)]," in fill
@@ -5442,7 +5558,8 @@ const log = [];
 const fake = (name) => ({ name, remove() { log.push("rm " + name); },
   classList: { remove() {}, add() {}, toggle() {} } });
 const groupsEl = fake("groupsEl"), colSeam = fake("colSeam");
-let focusGroup = null;
+let focusGroup = null, solo = null;
+function syncKeys() {}
 const byPath = new Map();
 const mkCol = (n) => ({ el: fake("colEl" + n), seam: fake("seam" + n), groups: [] });
 const cols = [mkCol(0), mkCol(1)];

@@ -370,31 +370,25 @@ function attachEdgeSwipe(scr, onBack) {
 // below that the rest of the app calls is a dispatcher over this.
 const filesPanes = {};
 
-// Which listing the editor, the reader or the media viewer over it was opened
-// from, or null while none of them is seated in a pane. There is one of each for
-// the two rows, so this is what says which row they are drawn in, whose keys act
-// on them, and whose Escape puts them away.
-let filesViewOwner = null;
-
-// The same for the human-code brief (49-human-code.js), kept apart from the
-// three above because the brief opens code beside itself: a tap on one of its
-// lines puts the editor in the other row of the column with the brief still
-// showing in this one, so the two have an owner each.
-let hcOwner = null;
-
 // Which listing the action sheet and the + sheet are about. Both are the app's
 // own sheets rather than a pane's — they cover the window — so they are wired
 // once and act on the listing that opened them.
 let filesSheetOwner = "files";
 
-// The pane a call that names none is about: the one holding the file view if
-// there is one, then the one last pressed in (sideFocusedOf, 26-side-pane.js),
-// then the markup's own. The press that opened a file is what set that focus, so
-// a read or a download asked for by the editor lands on the listing the file
-// came from.
+// The pane a call that names none is about: the one last pressed in
+// (sideFocusedOf, 26-side-pane.js), then the markup's own.
 function filesActive() {
-  return filesPanes[filesViewOwner] || filesPanes[sideFocusedOf("files")]
-      || filesPanes.files;
+  return filesPanes[sideFocusedOf("files")] || filesPanes.files;
+}
+
+// The docked pane a file opens in as a tab of its workspace (openTab in the
+// factory), or null where the editor, the reader, the viewer and the brief
+// are screens over the whole window: the phone, and an explorer opened from
+// the session list. `pane` is the listing the file was opened from, if it was
+// one; each of the four openers asks this first.
+function filesTabPane(pane) {
+  const p = pane || filesActive();
+  return p && p.isDocked() ? p : null;
 }
 
 function filesSheetPane() { return filesPanes[filesSheetOwner] || filesActive(); }
@@ -489,104 +483,25 @@ function filesRefreshPeers(from, path) {
 // or null while none is covering it.
 let filesCoveredScroll = null;
 
-// ---- a file opened in a pane -----------------------------------------------
-// The editor, the reader and the media viewer open inside the docked pane
-// rather than over the whole window: same slot, same width, and the listing
-// left active underneath them, so the slot stays claimed and closing the pane
-// still closes one thing. The class is the whole of it — the geometry is the
-// stylesheet's — and a phone, which has no pane, never gets it. The answer is
-// handed back because the two shapes differ in more than geometry: the
-// full-screen one owns a history entry and the docked one owns none.
-//
-// There is one of each for two listings, so a view also has an owner: the pane
-// it was opened from. That is the row it is drawn in — the registry's els()
-// under the factory reaches for these three while their owner is its own — so
-// the column is laid out again whenever the owner changes.
-function dockFileView(el, pane) {
-  const owner = pane || filesActive();
-  if (owner && owner.isDocked()) {
-    el.classList.add("docked");
-    filesSetViewOwner(owner, el);
-    return true;
-  }
-  el.classList.remove("docked");
-  filesSetViewOwner(null, el);
-  // Full screen the view covers the explorer rather than sitting in it, and
-  // an active screen under another one would be two screens at once. Only the
-  // markup's own pane is ever the whole window. The listing scrolls the page,
-  // and the page under the view is the view's, so where the listing was is
-  // kept here for undockFileView — only when it is the listing being covered,
-  // not the reader handing its screen to the editor.
+// ---- a file over the listing ------------------------------------------------
+// The editor, the reader and the brief are screens over the full-screen
+// explorer, which gives its place up while one of them is up: two active
+// screens would be two screens at once. Only the markup's own pane is ever the
+// whole window; a docked one shows files itself (filesTabPane). The listing
+// scrolls the page, and the page under the view is the view's, so where the
+// listing was is kept here for uncoverFiles, and only when it is the listing
+// being covered, not the reader handing its screen to the editor.
+function coverFiles() {
   if (filesPanes.files.isOpen()) filesCoveredScroll = window.scrollY;
   filesPanes.files.setActive(false);
-  return false;
 }
 
-// Which row the three of them are in, said in one place: the id, and the layout
-// that reads it. The brief keeps its own (hcOwner above), so a view names
-// itself when it is the brief.
-function filesSetViewOwner(pane, el) {
-  if (el && el.id === "screen-humancode") hcOwner = pane ? pane.id : null;
-  else filesViewOwner = pane ? pane.id : null;
-  sideLayout();
-}
-
-// The mirror, asked of the screen itself rather than of the owner: a view opened
-// in one shape has to be put away in the one it was opened in.
-function undockFileView(el) {
-  if (el.classList.contains("docked")) {
-    el.classList.remove("docked");
-    filesSetViewOwner(null, el);
-    return true;
-  }
+function uncoverFiles() {
   filesPanes.files.setActive(true);
   if (filesCoveredScroll !== null) {
     window.scrollTo(0, filesCoveredScroll);
     filesCoveredScroll = null;
   }
-  return false;
-}
-
-// Which of the four a pane is showing over its listing, or null for none; with
-// an id, only a view seated over that listing. The editor comes first: it can
-// be up over the brief in the brief's own row, and it is the top one there.
-function dockedFileView(owner) {
-  for (const id of ["screen-editor", "screen-reader", "viewer", "screen-humancode"]) {
-    const el = $(id);
-    if (!el.classList.contains("docked")) continue;
-    if (!owner || fileViewOwnerOf(el) === owner) return el;
-  }
-  return null;
-}
-
-function fileViewOwnerOf(el) {
-  return el.id === "screen-humancode" ? hcOwner : filesViewOwner;
-}
-
-// Put the docked views away, every one or those over one listing. False is the
-// editor asking about unsaved work and being told to stay: the press that got
-// here is spent on the question, and whatever was going to close the pane has
-// to stand down with it. In the list's order, so an editor opened over the
-// brief closes first and the brief it brings back closes after it. `again`
-// is the caller's action run anew once an editor that is only waiting for its
-// text to reach the store has closed (editorCloseDocked).
-function closeDockedFileView(owner, again) {
-  for (const id of ["screen-editor", "screen-reader", "viewer", "screen-humancode"]) {
-    const el = $(id);
-    if (!el.classList.contains("docked")) continue;
-    if (owner && fileViewOwnerOf(el) !== owner) continue;
-    if (!closeFileView(el, again)) return false;
-  }
-  return true;
-}
-
-// One of them, by its screen, with the same answer.
-function closeFileView(el, again) {
-  if (el.id === "screen-editor") return editorCloseDocked(again);
-  if (el.id === "screen-reader") closeReader();
-  else if (el.id === "screen-humancode") closeHumanCode();
-  else hideImage();
-  return true;
 }
 
 // ------------------------------------------------------------
@@ -700,10 +615,11 @@ let filesHistoryY = 0;
 let filesHistoryHanded = false;
 
 // ---- the workspace (47-workspace.js) ---------------------------------------
-// The tree and the file tabs the pane becomes while it is docked and expanded.
-// Made on the first expand rather than here: this body runs while the bundle
-// loads, before the fragment that defines it, and a pane that is never
-// expanded never needs one.
+// The tree and the file tabs the pane becomes while it is docked and expanded,
+// and the one tab it shows over its listing while it is docked and not.
+// Made on the first expand or the first file rather than here: this body runs
+// while the bundle loads, before the fragment that defines it, and a pane that
+// only lists folders never needs one.
 let ws = null;
 // Whether the workspace went into a stash (filesStash) rather than being
 // dropped with the pane: a teardown keeps one and discards the other.
@@ -722,7 +638,56 @@ function wsContext() {
     branch: () => (filesRepo && filesRepo.current) || "",
     readText: fsReadText,
     navigate: (path) => navigateDir(path),
+    openBeside,
+    // The folder read again with the listing left where it was scrolled.
+    relist: async () => {
+      const y = filesDropZone.scrollTop;
+      if (filesPath && await loadDir(filesPath)) filesDropZone.scrollTop = y;
+    },
   };
+}
+
+// A file in this pane as a tab of its workspace: beside the others expanded,
+// and docked alone, over the listing. Answers the tab, or null for none.
+const FILES_TAB_USAGE = { editor: "editor", reader: "reader", media: "viewer",
+                          pdf: "viewer", mesh: "viewer" };
+function openTab(path, kind, opts) {
+  if (!ws || !ws.on) usageCount(FILES_TAB_USAGE[kind || wsKindOf(path)]);
+  return workspace().open(path, kind, opts);
+}
+
+// The code a docked brief's pencil points at, in the column's other explorer
+// row: the one the last press used while that file is still up, else one
+// showing its listing, else a row made for it, which goes again when the file
+// closes. False for a column with no such row to give.
+let codeRow = null;
+async function openBeside(path, opts) {
+  const up = (r) => filesPanes[r] && filesPanes[r].fileShown();
+  let row = codeRow && up(codeRow.id) === codeRow.path ? codeRow : null;
+  if (!row) {
+    const free = sideRows.find((r) => r !== id && sideType(r) === "files" && !up(r));
+    if (free) row = { id: free, made: false };
+  }
+  if (!row && sideRows.length < 2) {
+    const made = sideCreate("files");
+    if (made && made !== id
+        && await filesPanes[made].open(path.slice(0, path.lastIndexOf("/")) || "/", { keep: id })
+        && filesPanes[made].isDocked()) row = { id: made, made: true };
+  }
+  if (!row) return false;
+  const tab = await filesPanes[row.id].openTab(path, "editor", row.made
+    ? Object.assign({ onGone: () => dropRow(row.id) }, opts) : opts);
+  if (tab) { row.path = path; codeRow = row; }
+  return true;
+}
+
+// After the close has finished rather than inside it: it may be that row's own
+// cross, or another file taking the closed one's place.
+function dropRow(row) {
+  setTimeout(() => {
+    const pane = filesPanes[row];
+    if (pane && pane.isDocked() && !pane.isExpanded() && !pane.fileShown()) pane.closeDocked();
+  }, 0);
 }
 
 // A folder this pane wrote to, for the tree and the badges to catch up with.
@@ -832,27 +797,21 @@ function syncFilesExpand() {
   // Off before the pane narrows: a brief's tab takes its place as it goes
   // (briefKeep, 47-workspace.js), and at the narrower width the browser has
   // already moved its scroll to keep the same lines in view.
+  if (ws) ws.beforeResize();
   if (!on && ws) ws.setOn(false);
   sideSetFull(id, on);
   if (on) workspace().setOn(true);
-  // Every bar this pane can wear one in: the listing's own, and the editor's,
-  // the reader's and the viewer's while a file of its own is open in one.
-  for (const box of filesEls()) {
-    for (const btn of box.querySelectorAll(".dock-expand")) {
-      // The explorer's own bar draws the side panes' glyph set (#i-m-*); the
-      // file views seated in its row keep the app's.
-      const use = btn.querySelector("use");
-      const m = use.getAttribute("href").startsWith("#i-m-") ? "m-" : "";
-      use.setAttribute("href", "#i-" + m + (on ? "collapse" : "expand"));
-      btn.setAttribute("aria-label", on ? "Shrink the file pane" : "Expand the file pane");
-    }
-    // The same state as a segmented control at the bar's left end, marked here
-    // so the selected segment and the right key's glyph always agree.
-    for (const seg of box.querySelectorAll(".files-mode-seg")) {
-      const sel = (seg.dataset.expanded === "1") === on;
-      seg.classList.toggle("on", sel);
-      seg.setAttribute("aria-selected", sel ? "true" : "false");
-    }
+  else if (ws) ws.afterResize();
+  for (const btn of root.querySelectorAll(".dock-expand")) {
+    btn.querySelector("use").setAttribute("href", "#i-m-" + (on ? "collapse" : "expand"));
+    btn.setAttribute("aria-label", on ? "Shrink the file pane" : "Expand the file pane");
+  }
+  // The same state as a segmented control at the bar's left end, marked here
+  // so the selected segment and the right key's glyph always agree.
+  for (const seg of root.querySelectorAll(".files-mode-seg")) {
+    const sel = (seg.dataset.expanded === "1") === on;
+    seg.classList.toggle("on", sel);
+    seg.setAttribute("aria-selected", sel ? "true" : "false");
   }
 }
 
@@ -872,8 +831,8 @@ function filesSetExpanded(v) {
 // stack it walks back through is worth keeping.
 function openDockedFiles(path, opts, primed) {
   // The column's answer comes first, and a no is final: the row this would take
-  // may be a docked editor with unsaved work whose owner was asked and said
-  // stay (sideClaim, 26-side-pane.js), and nothing here may have moved by then.
+  // may hold files with unsaved work whose owner is being asked
+  // (sideClaim, 26-side-pane.js), and nothing here may have moved by then.
   if (!sideClaim(id, opts)) return Promise.resolve(false);
   const already = filesDocked;
   filesDocked = true;
@@ -893,7 +852,8 @@ function openDockedFiles(path, opts, primed) {
 // column taking its row for another (the registry below).
 function closeDockedFiles() {
   if (!filesDocked) return;
-  // Unsaved tabs in the workspace get one question for all of them. The answer
+  // Unsaved files, the docked one and any kept from the expanded pane, get
+  // one question for all of them. The answer
   // comes later, so this press closes nothing: the column's row stays taken,
   // which is how sideClaim knows to refuse whatever was arriving, and a yes
   // closes the pane on its own.
@@ -907,11 +867,6 @@ function closeDockedFiles() {
     });
     return;
   }
-  // A file opened in this pane goes with it, and the editor gets the same say
-  // about unsaved work that its own back gives it. Only a file of this pane's:
-  // one seated over the other listing is that pane's to ask about, and a row
-  // evicted from under a listing that owns nothing asks nothing.
-  if (!closeDockedFileView(id, () => closeDockedFiles())) return;
   if (ws) { ws.destroy(); ws = null; }
   filesHistoryEnd();
   closeFilesMenus();
@@ -931,6 +886,8 @@ function closeDockedFiles() {
 // The docked pane owns no history entries, so its back arrow has to do what a
 // pop does for the full-screen explorer: climb filesStack, and close at [0].
 function filesBack() {
+  // A file over the docked listing goes first, back to the listing.
+  if (ws && ws.solo && !q("files-path-wrap").classList.contains("editing")) { ws.back(); return; }
   // The history is not a history entry (see filesHistoryOn), so stepping out
   // of it spends none, full screen or docked.
   if (!q("files-path-wrap").classList.contains("editing") && filesHistoryBack()) return;
@@ -949,9 +906,6 @@ function filesBack() {
 
 // Wired under this pane's own screen rather than over the document: the pane's
 // two controls appear in its bar, and a second explorer brings a bar of its own.
-// The same pair in the three file views is wired once under the factory — there
-// is one editor, one reader and one viewer for both rows — and acts on whichever
-// listing owns them.
 for (const btn of root.querySelectorAll(".dock-expand")) {
   btn.addEventListener("click", () => {
     filesSetExpanded(!filesExpanded);
@@ -979,23 +933,16 @@ for (const btn of root.querySelectorAll(".dock-wrap")) {
 for (const btn of root.querySelectorAll(".dock-vim")) {
   btn.addEventListener("click", () => edToggleVim());
 }
+for (const btn of root.querySelectorAll(".dock-hc-cmd")) {
+  btn.addEventListener("click", () => hcAskRefreshCmd());
+}
 for (const btn of root.querySelectorAll(".dock-close")) {
   btn.addEventListener("click", () => closeDockedFiles());
 }
 
-// This pane as a row of the column: its own screen, plus the three file views
-// while this is the listing they were opened from — a file opened here is seated
-// over this listing and belongs to whichever row it is in, and the other
-// explorer's row must not take them with it.
-function filesEls() {
-  const out = [root];
-  if (filesViewOwner === id) out.push($("screen-editor"), $("screen-reader"), $("viewer"));
-  if (hcOwner === id) out.push($("screen-humancode"));
-  return out;
-}
 sideRegister(id, {
   type: "files",
-  els: filesEls,
+  els: () => [root],
   close: () => closeDockedFiles(),
   setExpanded: (on) => filesSetExpanded(on),
 });
@@ -1249,9 +1196,7 @@ function filesFollowsCwd() {
       && !filesRef
       && filesStack.length <= 1
       && (filesPath === filesSyncedCwd || (!!filesHeldAt && filesPath === filesHeldAt))
-      && !$("screen-editor").classList.contains("active")
-      && !$("screen-reader").classList.contains("active")
-      && !$("screen-humancode").classList.contains("active")
+      && !(ws && ws.solo)
       && !q("files-path-wrap").classList.contains("editing");
 }
 
@@ -1521,6 +1466,9 @@ async function loadDir(path, primed) {
 // link opens the file over the folder that holds it, and openPathInExplorer
 // reaches this one when the docked pane is already up.
 async function navigateDir(path, primed) {
+  // A folder asked for while a file is over the docked listing is shown in its
+  // place; a stay on the file's unsaved edits goes nowhere.
+  if (ws && ws.solo && !(await ws.leaveSolo())) return false;
   const ok = await loadDir(path, primed);
   if (ok) {
     // The docked pane reserves nothing: a back press there belongs to the
@@ -1538,10 +1486,12 @@ function crumbBtn(label, target, current) {
     type: "button",
     class: "crumb" + (current ? " current" : ""),
     // Out of the commit history first: a crumb is a folder to list, and the
-    // current folder's own crumb is the way back to its listing.
+    // current folder's own crumb is the way back to its listing, from the
+    // history or from a file.
     onclick: () => {
       if (filesHistoryOn) filesShowHistory(false);
       if (!current) navigateDir(target);
+      else if (ws) ws.leaveSolo();
     },
   }, label);
   // An ancestor crumb is how a dragged entry moves up out of here. The current
@@ -1740,6 +1690,7 @@ async function submitPathEdit() {
   }
   closePathEdit();
   if (hit.kind !== "dir") { openEntry(hit.entry, hit.dir); return; }
+  if (ws && ws.solo && !(await ws.leaveSolo())) return;
   applyListing(hit.data);
   if (!filesDocked) {
     history.pushState({ files: true, path: filesPath }, "", location.href);
@@ -2388,24 +2339,18 @@ function wireRow(row, entry) {
 }
 
 function openEntry(e, dir=filesPath) {
-  // Expanded into the workspace, a file opens as a tab of it, beside the files
-  // already open there rather than over them.
-  if (ws && ws.on && e.type === "file") { ws.open(joinPath(dir, e.name)); return; }
-  // There is one editor, one reader and one viewer for the two listings, so a
-  // file already open over the other one is put away first — with the same say
-  // about unsaved work its own back gives it, and a stay stops this open here.
-  if (!filesTakeView(() => openEntry(e, dir))) return;
   const full = joinPath(dir, e.name);
   if (e.type === "dir") { navigateDir(full); return; }
   // A broken link or a special file: nothing to enter or edit, so the sheet
   // (whose Download is the only sensible offer) is the whole answer.
   if (e.type === "link") { openFileActions(e); return; }
+  if (filesDocked) { openTab(full); return; }
   // The viewer and the sandboxed page both fetch the file straight off the
   // disk, and neither route takes a ref — so at a ref an image says so, and a
   // page opens as the source it is, in the editor that already opens read-only.
   if (FILES_MEDIA_RE.test(e.name) || MESH_EXT_RE.test(e.name)) {
     if (filesRef) toast("Can't preview images from " + filesRef);
-    else showImage(full, self());
+    else showImage(full);
     return;
   }
   if (FILES_PDF_RE.test(e.name)) {
@@ -2413,29 +2358,12 @@ function openEntry(e, dir=filesPath) {
     else openPdf(full);
     return;
   }
-  if (FILES_MD_RE.test(e.name)) { openReader(full, self()); return; }
+  if (FILES_MD_RE.test(e.name)) { openReader(full); return; }
   if (FILES_HTML_RE.test(e.name) && !filesRef) { openRendered(full); return; }
   // At a ref it is the JSON, read-only, the html rule's reason: the brief reads
   // the files it points into off the disk and at its own commit, not at this one.
-  if (HC_BRIEF_RE.test(full) && !filesRef) { openHumanCode(full, self()); return; }
-  openEditor(full, { pane: self() });
-}
-
-// Whether this pane may take the three views over. A stay is the editor's, and
-// it stops whatever was about to open a file here; `again` is that open run
-// anew once an editor only waiting for the store has gone (closeFileView).
-function filesTakeView(again) {
-  // The three go when they are over the other listing. The brief goes when it
-  // is over this one, since whatever is opened here is opened in its row; over
-  // the other listing it has a row of its own and stays in it.
-  for (const name of ["screen-editor", "screen-reader", "viewer", "screen-humancode"]) {
-    const el = $(name);
-    if (!el.classList.contains("docked")) continue;
-    const owner = fileViewOwnerOf(el);
-    if (name === "screen-humancode" ? owner !== id : !owner || owner === id) continue;
-    if (!closeFileView(el, again)) return false;
-  }
-  return true;
+  if (HC_BRIEF_RE.test(full) && !filesRef) { openHumanCode(full); return; }
+  openEditor(full);
 }
 
 // A page renders in a tab of the browser's, not in ours: it is served
@@ -2483,8 +2411,8 @@ async function openRendered(path) {
 // whichever of the two is showing it.
 async function openPdf(path) {
   if (demoApiOn()) { toast("Not in the demo"); return; }
-  // showImage counts the docked case itself.
-  if (isWideLayout()) { showImage(path, self()); return; }
+  // showImage counts the wide case itself.
+  if (isWideLayout()) { showImage(path); return; }
   usageCount("viewer");
   let url;
   try {
@@ -2541,10 +2469,7 @@ function sheetEdit() {
   showSheet(false);
   // An entry raised from the workspace's tree carries the folder it is in.
   const dir = e.dir || filesPath;
-  if (ws && ws.on) { ws.open(joinPath(dir, e.name), "editor"); return; }
-  const path = joinPath(dir, e.name);
-  const go = () => { if (filesTakeView(go)) openEditor(path, { pane: self() }); };
-  go();
+  openEditor(joinPath(dir, e.name), { pane: self() });
 }
 
 async function sheetRename() {
@@ -2632,10 +2557,7 @@ async function addNewFile() {
   if (name.includes("/")) { toast("Names can't contain /"); return; }
   // Nothing is written yet: the editor opens empty and the first Save (hash "")
   // is what creates the file, so an abandoned name leaves no husk behind.
-  if (ws && ws.on) { ws.open(joinPath(filesPath, name.trim()), "editor", { create: true }); return; }
-  const path = joinPath(filesPath, name.trim());
-  const go = () => { if (filesTakeView(go)) openEditor(path, { create: true, pane: self() }); };
-  go();
+  openEditor(joinPath(filesPath, name.trim()), { create: true, pane: self() });
 }
 
 async function addNewFolder() {
@@ -3043,36 +2965,21 @@ q("btn-files-term").addEventListener("click", jumpToTerminal);
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (!root.classList.contains("active")) return;
-  // A file open in the pane is the top thing to dismiss, and it goes back to
-  // the listing rather than closing the pane — the in-pane back arrow's job.
-  // Scoped to a press aimed inside it for the reason below. The viewer answers
-  // its own Escape first (09-image-viewer.js) and stops the key there, so this
-  // reaches it only where that handler stood aside.
-  if (dockedFileView()) {
-    // One of the four, and it belongs to one listing: only that listing's copy
-    // of this handler may put it away, or two of them would answer one press.
-    const view = dockedFileView(id);
-    if (!view || !view.contains(e.target)) return;
-    // Not out of the buffer: inside CodeMirror the key is the document's own —
-    // vim's way out of insert mode, and the only way out there is.
-    if (view.id === "screen-editor" && $("editor-host").contains(e.target)) return;
-    // Nor out of the brief's search box, whose own Escape clears it.
-    if (view.id === "screen-humancode" && e.target.closest("input")) return;
-    e.preventDefault();
-    closeFileView(view);
-    return;
-  }
-  // In the workspace Escape shrinks the pane back beside the terminal, one
-  // step short of the close it means at the pane's docked width. Not inside a
-  // file's editor, where it is vim's, and not over an open menu, an address
-  // field or a sheet, each of which answers it first below or on its own.
-  if (ws && ws.on && root.contains(e.target)
+  // In the workspace Escape shrinks the pane back beside the terminal, and a
+  // file over the docked listing goes back to it (the back arrow's job), each
+  // one step short of the close it means over the listing. Not inside a
+  // file's editor, where it is vim's, nor a docked brief's search box, whose
+  // own Escape clears it, and not over an open menu, an address field or a
+  // sheet, each of which answers it first below or on its own.
+  if (ws && (ws.on || ws.solo) && root.contains(e.target)
       && !q("files-view-wrap").classList.contains("open")
       && !q("files-ref-wrap").classList.contains("open")) {
     if (e.target.closest(".cm-editor")) return;
+    if (ws.solo && e.target.closest(".hc") && e.target.closest("input")) return;
     if (q("files-path-wrap").classList.contains("editing")) return;
     if ($("sheet-scrim").classList.contains("show")) return;
     e.preventDefault();
+    if (ws.solo) { ws.back(); return; }
     filesSetExpanded(false);
     refit(0);
     return;
@@ -3112,16 +3019,12 @@ window.addEventListener("popstate", () => {
   // pushes anything: a copy is a row of the column, which owns no entry, so no
   // pop is ever a copy's to answer.
   if (id !== "files") return;
-  // Docked, these two pushed nothing either (dockFileView above), so a pop is
-  // never theirs: it is the terminal's, and the terminal's own handler takes
-  // it — the pane and the file in it go down together with the session.
-  if (!dockedFileView()) {
-    if ($("screen-editor").classList.contains("active")) { editorPopped(); return; }
-    if ($("screen-reader").classList.contains("active")) { closeReader(); return; }
-    if ($("screen-humancode").classList.contains("active")) { closeHumanCode(); return; }
-  }
-  // The docked pane pushed nothing, so no pop is ever its own: this one is the
-  // terminal's, and closeTerminal() above has already spent it.
+  if ($("screen-editor").classList.contains("active")) { editorPopped(); return; }
+  if ($("screen-reader").classList.contains("active")) { closeReader(); return; }
+  if ($("screen-humancode").classList.contains("active")) { closeHumanCode(); return; }
+  // The docked pane pushed nothing, and neither did a file in it, so no pop is
+  // ever its own: this one is the terminal's, and closeTerminal() above has
+  // already spent it.
   if (filesDocked) return;
   if (!root.classList.contains("active")) return;
   // A go(-n) past several entries arrives as one popstate, not n of them, so
@@ -3208,6 +3111,10 @@ const api = {
   id: id,
   isDocked: () => filesDocked,
   isOpen: () => root.classList.contains("active"),
+  isExpanded: () => !!(ws && ws.on),
+  // The path of the file over the docked listing, or "" for none.
+  fileShown: () => (ws && ws.solo ? ws.solo.path : ""),
+  openTab,
   path: () => filesPath,
   origin: () => filesOrigin,
   setActive: (on) => root.classList.toggle("active", on),
@@ -3234,7 +3141,6 @@ const api = {
   load: loadDir,
   readText: fsReadText,
   canDownload: canDownload,
-  toggleExpanded: () => filesSetExpanded(!filesExpanded),
   stash: filesStash,
   restore: filesRestore,
   teardown: filesTeardown,
@@ -3277,8 +3183,8 @@ function filesMakeAt(id) {
   const clone = src.cloneNode(true);
   clone.id = "screen-files-2";
   clone.classList.remove("active", "docked",
-                         "side-top", "side-bot", "side-hidden", "ws-on");
-  // Copied while the original is expanded, the copy would carry its workspace
+                         "side-top", "side-bot", "side-hidden", "ws-on", "ws-file");
+  // Copied while the original shows a file, the copy would carry its workspace
   // with the listing moved into it: the listing goes back where the markup has
   // it, and the workspace stays the original's. The copy makes its own.
   const cloneWs = clone.querySelector(".ws");
@@ -3305,6 +3211,7 @@ function filesMakeAt(id) {
   clone.querySelector("#files-ref-wrap").hidden = true;
   clone.querySelector("#files-ref-ro").hidden = true;
   clone.querySelector("#btn-files-term").style.display = "none";
+  clone.querySelector(".dock-hc-cmd").hidden = true;
   clone.querySelector("#files-empty").style.display = "none";
   clone.querySelector("#files-error").style.display = "none";
   const wrap = clone.querySelector(".dock-split-wrap");
@@ -3420,9 +3327,8 @@ function filesResetForProfile() {
 }
 
 // ---- reading and writing, in the listing the caller came from ---------------
-// The editor, the reader and the viewer ask these of "the explorer" and mean the
-// listing their file was opened from, which is what filesActive() answers: the
-// press that opened the file is what set the focus these read.
+// The full-screen editor, reader and viewer ask these of "the explorer" and mean
+// the listing their file was opened from, which is what filesActive() answers.
 
 function fsReadText(path) { return filesActive().readText(path); }
 
@@ -3468,27 +3374,24 @@ function canDownload(path) { return filesActive().canDownload(path); }
 function loadDir(path) { return filesActive().load(path); }
 
 // ---- the rail's stash (see fileViews in 09-image-viewer.js) -----------------
-// Both listings go into the record, each under its own name, and the owner of
-// whatever file view was over them goes in with them: two rows and one editor,
-// so a restore that did not know whose it was would put it back in the wrong one.
+// Both listings go into the record, each under its own name, with the files each
+// was showing (its workspace).
 
 function filesStash(id) {
   const pane = filesPanes[id];
   return pane && pane.isOpen() ? pane.stash() : null;
 }
 
-function filesRestore(a, b, owner) {
+function filesRestore(a, b) {
   if (a) filesPanes.files.restore(a);
   if (b) {
     const pane = filesPaneAt("files#2");
     if (pane) pane.restore(b);
   }
-  filesSetViewOwner(filesPanes[owner]);
 }
 
 function filesTeardown() {
   for (const pane of Object.values(filesPanes)) pane.teardown();
-  filesSetViewOwner(null);
 }
 
 // ---- the keys and sheets that are the app's rather than a pane's ------------
@@ -3564,27 +3467,6 @@ $("files-upload-dir-input").addEventListener("change", (ev) => {
     files.map((f) => ({ file: f, relPath: f.webkitRelativePath || f.name })));
 });
 
-// The pane's two controls in the bar of each file view. One editor, one reader
-// and one viewer for the two rows, so these are wired once and act on the
-// listing the file in them was opened from.
-for (const name of ["screen-editor", "screen-reader", "viewer", "screen-humancode"]) {
-  for (const btn of $(name).querySelectorAll(".dock-expand")) {
-    btn.addEventListener("click", () => {
-      const pane = filesPanes[fileViewOwnerOf($(name))];
-      if (!pane) return;
-      pane.toggleExpanded();
-      refit(0);
-    });
-  }
-  // The cross over a file closes the file, not the pane: the listing it was
-  // opened from is right there underneath, and the listing's own cross is the
-  // way out of the pane. The same close as the back arrow and Escape, so an
-  // unsaved buffer gets its question either way.
-  for (const btn of $(name).querySelectorAll(".dock-close")) {
-    btn.addEventListener("click", () => closeFileView($(name)));
-  }
-}
-
 // A file dropped anywhere but a listing would otherwise navigate the window to
 // it, throwing the session away. While an explorer is up that default is
 // swallowed document-wide — and only that: nothing is read off the drop, nothing
@@ -3596,8 +3478,7 @@ for (const type of ["dragover", "drop"]) {
   });
 }
 
-// The two full-screen file views' own edge swipe. Theirs rather than a pane's:
-// seated in a pane they push no entry and there is nothing for a swipe to unwind.
+// The full-screen file views' own edge swipe.
 attachEdgeSwipe($("screen-editor"), () => history.back());
 attachEdgeSwipe($("screen-reader"), () => history.back());
 attachEdgeSwipe($("screen-humancode"), () => history.back());

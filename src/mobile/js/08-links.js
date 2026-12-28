@@ -640,7 +640,11 @@ async function pdfFrameOpen(path, make, put, live) {
   return { h };
 }
 
-function showImage(path, pane) {
+function showImage(path) {
+  // Beside a terminal the docked explorer has it, as a tab of its workspace
+  // (filesTabPane, 28-file-explorer.js).
+  const at = filesTabPane();
+  if (at) { at.openTab(path); return; }
   usageCount("viewer");
   const kind = viewerKind(path);
   // Re-opening the same path (mouse users get both the link and the tap path)
@@ -654,7 +658,7 @@ function showImage(path, pane) {
   const img = $("viewer-img"), video = $("viewer-video"), frame = $("viewer-frame");
   viewerPath = path;
   viewerOpenedAt = Date.now();
-  resetZoom();
+  viewerZoom.reset();
   const on = kind === "video" ? video : kind === "pdf" ? frame : kind === "mesh" ? null : img;
   // The two that are not showing go away empty: a video left with a src keeps
   // its decoder running off-screen, and a frame left with one keeps a whole
@@ -672,17 +676,7 @@ function showImage(path, pane) {
     dropSrc(on);
   }
   $("btn-viewer-download").style.display = canDownload(path) ? "" : "none";
-  // In the pane while the explorer it was opened from is docked in it, over the
-  // whole window otherwise — the editor's and the reader's rule (dockFileView,
-  // 28-file-explorer.js), said here rather than through it because this one is
-  // an overlay: it covers the listing without taking its class away, whichever
-  // shape it is in. Which listing that is goes on the record with it: the
-  // overlay is one for both rows of the column. The PDF's own toolbar is what
-  // the second class is for (styles.css).
-  const owner = pane || filesActive();
-  const docked = !!(owner && owner.isDocked());
-  $("viewer").classList.toggle("docked", docked);
-  filesSetViewOwner(docked ? owner : null);
+  // The PDF's own toolbar is what this class is for (styles.css).
   $("viewer").classList.toggle("pdf", kind === "pdf");
   $("viewer-name").textContent = kind === "pdf" ? baseName(path) : "";
   $("viewer").classList.add("show");
@@ -751,7 +745,7 @@ function hideImage() {
   viewerPath = "";
   // Anything still on its way to the overlay is no longer wanted.
   viewerFill++;
-  resetZoom();
+  viewerZoom.reset();
   // Drop the decoded image rather than hold a screenshot's worth of memory for
   // the rest of the session.
   dropSrc($("viewer-img"));
@@ -763,10 +757,7 @@ function hideImage() {
   // history entries it would otherwise leave behind.
   dropFrame();
   dropMesh();
-  // Seated in a pane, the row it was in is no longer holding a file view
-  // (28-file-explorer.js).
-  if ($("viewer").classList.contains("docked")) filesSetViewOwner(null);
-  $("viewer").classList.remove("docked", "pdf");
+  $("viewer").classList.remove("pdf");
 }
 
 // ---- putting the overlay away (see fileViews in 09-image-viewer.js) --------
@@ -804,8 +795,6 @@ function viewerRestore(s) {
     viewerPdf = s.pdf;
     viewerPath = s.path;
   }
-  // Not fed through dockFileView either: showImage asks the pane it is coming
-  // back to, and filesRestore has already put that pane back up.
   showImage(s.path);
 }
 
@@ -817,8 +806,7 @@ function viewerRelease(s) {
 }
 
 $("btn-viewer-close").addEventListener("click", hideImage);
-// Docked, the way back is an arrow to the folder rather than a cross, and it
-// is the same close: the listing it returns to is right there underneath.
+// The PDF bar's arrow, the same close.
 $("btn-viewer-back").addEventListener("click", hideImage);
 // The media as a file. stopPropagation because the overlay below reads any
 // click off the image or the video as a dismiss, and saving it is not leaving
@@ -833,10 +821,10 @@ $("btn-viewer-download").addEventListener("click", (e) => {
 // reader's own and never reaches this document at all.
 $("viewer").addEventListener("click", (e) => {
   if (Date.now() - viewerOpenedAt < 500) return;
-  if (Date.now() - gestureEndedAt < 350) return;
+  if (Date.now() - viewerZoom.endedAt() < 350) return;
   // The row of buttons is not "off the media" either: each of them has its own
-  // answer to the press — expanding the pane, closing it — and dismissing as
-  // well would undo the one that was asked for.
+  // answer to the press, and dismissing as well would undo the one that was
+  // asked for.
   if (e.target.closest(".viewer-actions")) return;
   // A model is turned by dragging it, and a drag ends in a click; its stage
   // covers the overlay, so the buttons are its way out.
@@ -844,19 +832,4 @@ $("viewer").addEventListener("click", (e) => {
   if (e.target !== $("viewer-img") && e.target !== $("viewer-video")
       && e.target !== $("viewer-frame")) hideImage();
 });
-
-// A pinch, a pan or a double-tap can end with a click the browser synthesizes on
-// the overlay, which would otherwise read as a dismiss. A latch would be wrong:
-// a multi-touch gesture emits no click at all, so the latch would survive to eat
-// the next real one. Stamping the gesture's end and ignoring clicks just after it
-// suppresses exactly the synthesized click and nothing else.
-let gestureEndedAt = 0;
-let zoomScale = 1, zoomX = 0, zoomY = 0;
-
-function resetZoom() {
-  zoomScale = 1; zoomX = 0; zoomY = 0;
-  const img = $("viewer-img");
-  img.style.transition = "";
-  img.style.transform = "";
-}
 

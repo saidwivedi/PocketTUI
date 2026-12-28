@@ -2701,8 +2701,8 @@ sideRegister(id, {
   onFold: (hidden) => browserSetFolded(hidden),
 });
 
-// False is the column refusing the row — the pane it would have taken is a
-// docked editor with unsaved work whose owner said stay (sideClaim,
+// False is the column refusing the row — the pane it would have taken is an
+// explorer with unsaved files whose owner is being asked (sideClaim,
 // 26-side-pane.js) — and nothing about the browser has moved by then.
 function openDockedBrowser(opts) {
   if (!sideClaim(id, opts)) return false;

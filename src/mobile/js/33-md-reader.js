@@ -535,7 +535,7 @@ async function mdTypeset(root) {
 
 // ---- the reader screen -----------------------------------------------------
 
-async function openReader(path, pane) {
+async function openReader(path) {
   usageCount("reader");
   const data = await fsReadText(path);
   if (!data) return;
@@ -549,18 +549,15 @@ async function openReader(path, pane) {
   body.appendChild(mdRender(data.content));
   mdTypeset(body);
   $("reader-scroll").scrollTop = 0;
-  // In the pane if that is where the file was tapped, over the whole window
-  // otherwise, and docked it pushes no entry — the editor's rule, for the same
-  // reason (dockFileView, 28-file-explorer.js).
-  const docked = dockFileView($("screen-reader"), pane);
+  coverFiles();
   $("screen-reader").classList.add("active");
-  if (!docked) history.pushState({ reader: true }, "", location.href);
+  history.pushState({ reader: true }, "", location.href);
   if (data.lossy) toast("Not valid UTF-8 — some characters are missing");
 }
 
 function closeReader() {
   $("screen-reader").classList.remove("active");
-  undockFileView($("screen-reader"));
+  uncoverFiles();
   $("reader-body").innerHTML = "";
   readerPath = "";
 }
@@ -582,9 +579,6 @@ function readerStash() {
   const s = { path: readerPath, scroll: scroll, page: page };
   readerPath = "";
   $("screen-reader").classList.remove("active");
-  // The shape goes with the screen rather than into the record: the restore
-  // asks the pane it comes back to, which is the pane this session left.
-  $("screen-reader").classList.remove("docked");
   return s;
 }
 
@@ -595,7 +589,7 @@ function readerRestore(s) {
   const body = $("reader-body");
   body.innerHTML = "";
   body.appendChild(s.page);
-  dockFileView($("screen-reader"));
+  coverFiles();
   $("screen-reader").classList.add("active");
   // After the class, and after a layout has actually been computed from it: the
   // screen was display:none a statement ago, and a scrollTop set against a box
@@ -605,12 +599,7 @@ function readerRestore(s) {
   box.scrollTop = s.scroll;
 }
 
-// Docked the reader pushed no entry, so its own back is the close rather than
-// a pop — the editor's arrangement, and there is nothing here to ask about.
-$("btn-reader-back").addEventListener("click", () => {
-  if ($("screen-reader").classList.contains("docked")) closeReader();
-  else history.back();
-});
+$("btn-reader-back").addEventListener("click", () => history.back());
 // The .md file itself rather than the page rendered from it. No size here, so
 // downloadFile() takes the browser's way round.
 $("btn-reader-download").addEventListener("click", () => {
@@ -626,7 +615,6 @@ $("btn-reader-edit").addEventListener("click", async () => {
   await openEditor(readerPath, { noHistory: true });
   if ($("screen-editor").classList.contains("active")) {
     $("screen-reader").classList.remove("active");
-    $("screen-reader").classList.remove("docked");
     $("reader-body").innerHTML = "";
     readerPath = "";
   }

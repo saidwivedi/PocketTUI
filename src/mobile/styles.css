@@ -3673,8 +3673,8 @@ html.term-open #dbg-panel { opacity: 0.85; }
   padding: 8px 12px;
   border-bottom: 1px solid var(--hair);
 }
-/* The arrow is the way back in both shapes, as it is on the editor's bar, so
-   the full-screen × stands down here too. */
+/* The arrow is the way back, as it is on the editor's bar, so the × stands
+   down here. */
 .viewer.pdf #btn-viewer-back { display: inline-flex; }
 .viewer.pdf .viewer-close { display: none; }
 .viewer.pdf .viewer-btn {
@@ -4371,6 +4371,8 @@ html.term-open #dbg-panel { opacity: 0.85; }
    further still: it is shown only while the workspace is up (.ws-on below). */
 :is(#screen-files, #screen-files-2) :is(.dock-term, .dock-wrap) { display: none; }
 :is(#screen-files, #screen-files-2) .dock-vim { display: none; }
+/* Only ever a row of the more menu, which goes by its hidden attribute. */
+:is(#screen-files, #screen-files-2) .dock-hc-cmd { display: none; }
 /* A key with a word on it rather than a glyph, in the mode segment's type. */
 :is(#screen-files, #screen-files-2) .files-toolrow :is(.dock-wrap, .dock-vim) {
   width: auto;
@@ -4472,16 +4474,13 @@ html.term-open #dbg-panel { opacity: 0.85; }
 
 @media (min-width: 768px) and (min-height: 500px) {
   :is(#screen-files, #screen-files-2).docked .dock-only,
-  :is(#screen-browser, #screen-browser-2).docked .dock-only,
-  #screen-editor.docked .dock-only,
-  #screen-reader.docked .dock-only,
-  #screen-humancode.docked .dock-only,
-  #viewer.docked .dock-only { display: inline-flex; }
-  :is(#screen-files, #screen-files-2).ws-on :is(.dock-term, .dock-wrap) { display: inline-flex; }
+  :is(#screen-browser, #screen-browser-2).docked .dock-only { display: inline-flex; }
+  :is(#screen-files, #screen-files-2).ws-on .dock-term,
+  :is(#screen-files, #screen-files-2):is(.ws-on, .ws-file) .dock-wrap { display: inline-flex; }
   /* The Vim key beside Wrap is the editor's (#btn-editor-vim), on the same
      hardware-keyboard test: a touch keyboard has no Escape. */
   @media (hover: hover) and (pointer: fine) {
-    :is(#screen-files, #screen-files-2).ws-on .dock-vim { display: inline-flex; }
+    :is(#screen-files, #screen-files-2):is(.ws-on, .ws-file) .dock-vim { display: inline-flex; }
   }
   /* On while the panel is up, in the mode-key idiom the workspace's Changes
      key and the browser's monitor key wear: the accent over the pressed fill. */
@@ -4546,6 +4545,22 @@ html.term-open #dbg-panel { opacity: 0.85; }
   @container files-row (max-width: 503px) {
     :is(#screen-files, #screen-files-2).docked .files-title svg { display: none; }
   }
+  /* A file on the docked pane adds Wrap and Vim to the row. As the pane narrows
+     the folder's name goes first (the crumbs under it say it too), then the
+     folder's own keys, whose rows are in the more menu while they are away
+     (26-side-pane.js); the layout menu has nothing to lay out until the
+     listing is back. */
+  @container files-row (max-width: 525px) {
+    .ws-file .files-title { display: none; }
+  }
+  @container files-row (max-width: 440px) {
+    .ws-file :is(#btn-files-refresh, #btn-files-add, #files-view-wrap) { display: none; }
+  }
+  @container files-row (max-width: 370px) {
+    .ws-file .m-rule { margin: 0 2px; }
+    .ws-file .files-toolrow :is(.dock-wrap, .dock-vim) { padding: 0 5px; }
+    .ws-file .files-mode-key { margin-left: 2px; }
+  }
   /* Living inside #screen-term is what saves the diff pane a visibility rule;
      this pane is a screen of its own, so it says the same thing in a selector:
      it is only on view while the terminal it is docked to is. The plain
@@ -4592,11 +4607,7 @@ html.term-open #dbg-panel { opacity: 0.85; }
      at the seam, whose own variable (--ws-term-seam) is what a drag moves
      until it lets go, so the terminal is re-fitted once, on release. */
   #screen-term.side-open.ws-term { top: calc(100% - var(--ws-term-h)); right: 0; }
-  #screen-term.ws-term:not(.ws-term-hidden).active ~ :is(#screen-files, #screen-files-2).docked.active,
-  #screen-term.ws-term:not(.ws-term-hidden).active ~ #screen-editor.docked.active,
-  #screen-term.ws-term:not(.ws-term-hidden).active ~ #screen-reader.docked.active,
-  #screen-term.ws-term:not(.ws-term-hidden).active ~ #screen-humancode.docked.active,
-  #screen-term.ws-term:not(.ws-term-hidden).active ~ #viewer.docked.show {
+  #screen-term.ws-term:not(.ws-term-hidden).active ~ :is(#screen-files, #screen-files-2).docked.active {
     bottom: calc(var(--ws-term-seam) + var(--side-gutter));
     padding-bottom: 0;
   }
@@ -4609,57 +4620,6 @@ html.term-open #dbg-panel { opacity: 0.85; }
      and that is fixed at z-index 60. Only here: on a phone these screens have
      nothing beside them to out-stack. */
   #screen-editor, #screen-reader, #screen-humancode, #viewer { z-index: 65; }
-
-  /* A file opened from the docked pane opens in the pane: the same slot, the
-     same width, expanding with it, and the listing left active underneath —
-     so the slot stays claimed and one cross still closes one thing
-     (28-file-explorer.js). Only the box is said here: each of these screens
-     keeps its own paper, padding and layout, which is what makes this a rule
-     rather than a second copy of the pane. Above the listing it covers and
-     below the seam at 60, which is still there to drag. */
-  #screen-term.active ~ #screen-editor.docked.active,
-  #screen-term.active ~ #screen-reader.docked.active,
-  #screen-term.active ~ #screen-humancode.docked.active,
-  #screen-term.active ~ #viewer.docked.show {
-    top: 0; right: 0; bottom: 0;
-    left: auto;
-    width: var(--side-w);
-    z-index: 56;
-  }
-  #screen-term.side-full.active ~ #screen-editor.docked.active,
-  #screen-term.side-full.active ~ #screen-reader.docked.active,
-  #screen-term.side-full.active ~ #screen-humancode.docked.active,
-  #screen-term.side-full.active ~ #viewer.docked.show {
-    left: calc(var(--sidebar-w) + var(--rail-gutter));
-    width: auto;
-  }
-  /* Docked, the viewer is the pane rather than a room the lights went out in:
-     the near-opaque ground exists so an image can be judged against nothing,
-     and here the thing beside it is a live terminal that must not be dimmed.
-     The pane's own paper and grain, for the reason the listing gives. */
-  #screen-term.active ~ #viewer.docked.show {
-    background-color: var(--paper);
-    background-image: var(--grain);
-    background-size: 200px 200px;
-  }
-  /* The row is the pane's bar now, so it spans the pane: the arrow sits at the
-     left edge where the editor's and the reader's back sits, and the rest keep
-     the corner they have always had. */
-  #viewer.docked .viewer-actions { left: 10px; }
-  #viewer.docked #btn-viewer-back { margin-right: auto; }
-  /* On paper the row's dark chips would be four inkblots over a photograph;
-     the pane's own icon buttons are what a bar in here looks like. */
-  #viewer.docked .viewer-btn { color: var(--secondary); background: transparent; }
-  #viewer.docked .viewer-btn:hover { color: var(--ink); background: var(--umber-tint); }
-  /* The full-screen shape's own close. Docked the arrow at the head of the row
-     is the way back and the cross before this one ends the pane, and a third
-     way out wearing a second × would be a coin flip. */
-  #viewer.docked .viewer-close { display: none; }
-  /* A docked PDF's bar is the docked editor's, keys and all, and as tall as
-     that bar, whose 34px Save key sets its height over the 28px keys. */
-  #viewer.docked.pdf .viewer-actions { min-height: 51px; box-sizing: border-box; }
-  #viewer.docked.pdf .viewer-btn { padding: 5px; border-radius: 7px; }
-  #viewer.docked.pdf .viewer-btn svg { width: 18px; height: 18px; }
 
   /* The page-scrolling screen becomes a column that scrolls inside itself:
      the bar stays put because it is the flex item that does not scroll, not
@@ -4696,14 +4656,6 @@ html.term-open #dbg-panel { opacity: 0.85; }
     overscroll-behavior: contain;
     padding: 0 12px 24px;
   }
-  /* The docked editor's and reader's bars, compacted the rail's way: 28px keys
-     with an 18px glyph and a 7px corner. */
-  #screen-editor.docked .icon-btn,
-  #screen-reader.docked .icon-btn,
-  #screen-humancode.docked .icon-btn { padding: 5px; border-radius: 7px; }
-  #screen-editor.docked .icon-btn svg,
-  #screen-reader.docked .icon-btn svg,
-  #screen-humancode.docked .icon-btn svg { width: 18px; height: 18px; }
   /* The two dropdown scrims belong to the pane, not to the window: the
      terminal beside it is live, and a layout menu in here must not dim it.
      The pane is position:fixed, so absolute already means "this pane". */
@@ -4720,36 +4672,23 @@ html.term-open #dbg-panel { opacity: 0.85; }
      them is drawn on the same number. A bottom row runs to the window's edge
      and absorbs the safe-bottom inset, the way a single row does. */
   #screen-term.active ~ :is(#screen-files, #screen-files-2).docked.active.side-top,
-  #screen-term.active ~ :is(#screen-browser, #screen-browser-2).docked.active.side-top,
-  #screen-term.active ~ #screen-editor.docked.active.side-top,
-  #screen-term.active ~ #screen-reader.docked.active.side-top,
-  #screen-term.active ~ #screen-humancode.docked.active.side-top,
-  #screen-term.active ~ #viewer.docked.show.side-top {
+  #screen-term.active ~ :is(#screen-browser, #screen-browser-2).docked.active.side-top {
     bottom: calc(100% - var(--side-split) + var(--side-gutter) / 2);
   }
   #screen-term.active ~ :is(#screen-files, #screen-files-2).docked.active.side-bot,
-  #screen-term.active ~ :is(#screen-browser, #screen-browser-2).docked.active.side-bot,
-  #screen-term.active ~ #screen-editor.docked.active.side-bot,
-  #screen-term.active ~ #screen-reader.docked.active.side-bot,
-  #screen-term.active ~ #screen-humancode.docked.active.side-bot,
-  #screen-term.active ~ #viewer.docked.show.side-bot {
+  #screen-term.active ~ :is(#screen-browser, #screen-browser-2).docked.active.side-bot {
     top: calc(var(--side-split) + var(--side-gutter) / 2);
   }
   /* Expanded, the other row is not a shorter row but none at all: the pane
      filling the main area covers the column, and there is nothing of the one
      under it left to see. */
   #screen-term.active ~ :is(#screen-files, #screen-files-2).docked.active.side-hidden,
-  #screen-term.active ~ :is(#screen-browser, #screen-browser-2).docked.active.side-hidden,
-  #screen-term.active ~ #screen-editor.docked.active.side-hidden,
-  #screen-term.active ~ #screen-reader.docked.active.side-hidden,
-  #screen-term.active ~ #screen-humancode.docked.active.side-hidden,
-  #screen-term.active ~ #viewer.docked.show.side-hidden { display: none; }
+  #screen-term.active ~ :is(#screen-browser, #screen-browser-2).docked.active.side-hidden { display: none; }
 
-  /* The key that trades the rows, in every bar a row can wear one in. Two rows
-     and neither of them expanded is the whole of when it has anything to do. */
-  #screen-term.side-two:not(.side-full) > :is(#diff-pane, #diff-pane-2) .dock-swap,
-  #screen-term.side-two:not(.side-full).active
-    ~ .docked:not(#screen-files, #screen-files-2, #screen-browser, #screen-browser-2) .dock-swap {
+  /* The key that trades the rows, in the diff's bar (the explorer's and the
+     browser's have it in their more menus). Two rows and neither of them
+     expanded is the whole of when it has anything to do. */
+  #screen-term.side-two:not(.side-full) > :is(#diff-pane, #diff-pane-2) .dock-swap {
     display: inline-flex;
   }
   /* The split key's wrap in the diff's head. The .dock-only rule at the top of
@@ -4764,17 +4703,25 @@ html.term-open #dbg-panel { opacity: 0.85; }
 /* ---- the explorer workspace (47-workspace.js) -------------------------------
    The expanded pane as a code editor lays itself out: the folder tree, a seam
    to drag it wider by, and the files as tabs. Made only on a wide layout, and
-   shown only while the pane is expanded; the listing waits out of view in the
-   workspace's holder meanwhile, and is back under the bar on a collapse. */
+   shown while the pane is expanded (.ws-on) or, docked, while a file is open in
+   it (.ws-file), when the same band and body draw that one file and nothing
+   beside it; the listing waits out of view in the workspace's holder
+   meanwhile, and is back under the bar when the file goes. */
 .ws { display: none; }
 @media (min-width: 768px) and (min-height: 500px) {
-  :is(#screen-files, #screen-files-2).ws-on > .ws {
+  :is(#screen-files, #screen-files-2):is(.ws-on, .ws-file) > .ws {
     display: flex;
     flex: 1;
     min-height: 0;
     border-top: 1px solid var(--m-sep);
     outline: none;
   }
+  /* Docked, one file: its group the pane's whole width, whatever share of a
+     split it has when the pane is expanded. */
+  .ws-file :is(.ws-tree, .ws-seam, .ws-col:not(.ws-front), .ws-group:not(.ws-front),
+               .ws-tabs .tab-chip:not(.on)) { display: none; }
+  .ws-file > .ws > .ws-groups > .ws-col.ws-front,
+  .ws-file > .ws > .ws-groups > .ws-col > .ws-group.ws-front { flex: 1 1 0; }
   /* Held to its bounds here as well as by the drag, so a window made narrower
      after the drag cannot leave the tree wider than the files beside it. */
   .ws-tree {
@@ -5163,6 +5110,33 @@ html.term-open #dbg-panel { opacity: 0.85; }
     scrollbar-width: none;
   }
   .ws-tab-row::-webkit-scrollbar { display: none; }
+  /* The front file's keys, at the band's right end and clear of the tabs. */
+  .ws-keys {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+    padding-left: 8px;
+  }
+  .ws-key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px; height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--m-g1);
+    cursor: pointer;
+  }
+  .ws-key[hidden] { display: none; }
+  .ws-key svg { width: 14px; height: 14px; }
+  .ws-key:hover { color: var(--ink); background: var(--m-fill2); }
+  .ws-key:disabled { color: var(--m-g3); background: transparent; cursor: default; }
+  /* Unsaved edits: Save in the accent, over its fill, the mode keys' way. */
+  .ws-save:not(:disabled) { color: var(--umber); background: var(--umber-soft); }
   /* The change-marks key after an editor tab's name: tiny, a mode toggle that
      shows its state, lit in the accent while the tab's marks are on. */
   .ws-marks-key {
@@ -5280,13 +5254,15 @@ html.term-open #dbg-panel { opacity: 0.85; }
     align-items: center;
     justify-content: center;
     padding: 16px;
-    overflow: auto;
+    overflow: hidden;
   }
   .ws-media-box :is(img, video) {
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
   }
+  /* Zoomed and panned by the app (bindZoom, 09-image-viewer.js). */
+  .ws-media-box img { touch-action: none; }
   .ws-frame { flex: 1; min-height: 0; width: 100%; border: 0; }
   /* A brief's tab (fillBrief): the viewer pinned to every edge of what is
      under its note, as #hc-host holds it, since it lays itself out from its
@@ -6668,7 +6644,7 @@ html.term-open #dbg-panel { opacity: 0.85; }
   }
   /* A zoomed picture is a transformed box larger than the viewer, which beside
      the rail would paint over the list: the viewer clips what it shows. */
-  #viewer:not(.docked) { overflow: hidden; }
+  #viewer { overflow: hidden; }
   :is(#screen-files, #screen-files-2, #screen-browser, #screen-browser-2) {
     margin-left: calc(var(--sidebar-w) + var(--rail-gutter));
   }
@@ -7773,7 +7749,7 @@ html.term-open #dbg-panel { opacity: 0.85; }
 #btn-files-history.on { color: var(--umber); background: var(--umber-soft); }
 /* The workspace is the expanded pane's own view of the repo, and the listing
    this would cover is not on screen there. */
-.ws-on #btn-files-history { display: none; }
+:is(.ws-on, .ws-file) #btn-files-history { display: none; }
 
 /* One commit: its subject on one line with its branch and tag pills, then who,
    when and which, in the bar's greys. A tap opens its files under it. */

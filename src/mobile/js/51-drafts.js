@@ -1386,13 +1386,12 @@ function draftStored(rec) {
 }
 
 // The buffers with unsaved text that a switch of computer takes down
-// (switchProfile): the workspace tabs, the docked editor and the parked ones.
+// (switchProfile): the workspace tabs and the parked ones.
 // A full-screen editor stays where it is. Empty while this fragment has not
 // run yet: a pairing link is applied at boot (27-boot.js), before any view.
 function draftSwitchRecs() {
   if (!edParked) return [];
-  const stays = edRec && !$("screen-editor").classList.contains("docked") ? edRec : null;
-  return [...edLive, ...edParked].filter((r) => r !== stays && r.owner && !r.readOnly
+  return [...edLive, ...edParked].filter((r) => r !== edRec && r.owner && !r.readOnly
                                                 && !r.discarded && r.dirty);
 }
 
@@ -1650,13 +1649,21 @@ async function draftDiscardFromMenu(d) {
 // save a conflict rather than a quiet create.
 async function draftOpenFile(d) {
   showDraftsMenu(false);
-  const live = draftLiveRecs(d)[0];
-  if (live) {
+  // A tab put away with its session is not on screen to go to: the file opens
+  // here then, on a draft of its own (draftLookup).
+  for (const live of draftLiveRecs(d)) {
+    let shown = live === edRec;
     for (const ws of wsLive) {
+      if (!ws.attached) continue;
       for (const g of ws.groups) {
-        for (const t of g.tabs) if (t.rec === live) ws.open(t.path, "editor");
+        for (const t of g.tabs) {
+          if (t.rec !== live) continue;
+          if (!(await ws.open(t.path, "editor"))) return;
+          shown = true;
+        }
       }
     }
+    if (!shown) continue;
     if (live.conflict) draftResolve(live);
     return;
   }
@@ -1670,13 +1677,13 @@ async function draftOpenFile(d) {
   if (!isWideLayout() && $("screen-list").classList.contains("active")) {
     opts.returnTo = { show: () => { $("screen-list").classList.add("active"); syncChrome(); } };
   }
-  await openEditor(d.path, opts);
-  if (opts.returnTo && $("screen-editor").classList.contains("active")
-      && !$("screen-editor").classList.contains("docked")) {
+  const tab = await openEditor(d.path, opts);
+  if (opts.returnTo && $("screen-editor").classList.contains("active")) {
     $("screen-list").classList.remove("active");
     syncChrome();
   }
-  if (edRec && edRec.path === d.path && edRec.conflict) draftResolve(edRec);
+  const rec = tab ? tab.rec : edRec;
+  if (rec && rec.path === d.path && rec.conflict) draftResolve(rec);
 }
 
 $("btn-drafts").addEventListener("click", () => {

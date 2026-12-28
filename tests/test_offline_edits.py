@@ -649,7 +649,8 @@ function canDownload() { return true; }
 function edSetDirty(on) { edDirty = on; }
 function edSyncWrapButton() {}
 function edSyncVimButton() {}
-function dockFileView() { return false; }
+function filesTabPane() { return null; }
+function coverFiles() {}
 function edShowLine() {}
 function edBuild(content, path) {
   page.built++;
@@ -681,7 +682,7 @@ function loadSessions() {}
 function loadSessionsAfterProbe() {}
 function pushResetForProfile() {}
 // What hcOpenEditor needs around it (49-human-code.js): a brief full screen.
-var hcGen = 0, hcView = null, hcOwner = null, hcEdRow = null, filesPanes = {};
+var hcGen = 0, hcView = null, filesPanes = {};
 function hcShowAgain() {}
 async function hcOtherRow() { return null; }
 """
@@ -1467,7 +1468,10 @@ WS = r"""
 function makeWsTabs() {
   const groups = [{ tabs: [], active: null }];
   const byPath = new Map();
-  const ctx = { readText: (p) => fsReadText(p) };
+  const ctx = { readText: (p) => fsReadText(p), refFor: () => "" };
+  let solo = null, wrote = false;
+  function showSolo(tab) { solo = tab; }
+  function syncKeys() {}
   function activate() {}
   function syncEmpty() {}
   function syncWrap() {}
@@ -1551,7 +1555,7 @@ def fixes(doc, server, server_b, tmp_path_factory):
     (tmp_path / "f6.txt").write_text("a\nb\nc\nd\ne\n")
     editor = "\n".join(_js_chunk(doc, h) for h in
                        ["function edDropView(", "function edAskDiscard(", "function edMayLeave(",
-                        "function editorPopped(", "function editorCloseDocked(", "async function openEditor(",
+                        "function editorPopped(", "async function openEditor(",
                         "function switchProfile(", "async function hcOpenEditor("]
                        if "\n" + h in doc)
     code = ("const SERVER_A = %s;\nconst SERVER_B = %s;\nconst DIR = %s;\nconst PURE = %s;\n"

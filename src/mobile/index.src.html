@@ -126,12 +126,6 @@
          the main pane, and pulled back in to the seam. Corner brackets rather
          than a box, so the pair reads as a direction at 17px where a rectangle
          would only ever read as a rectangle. -->
-    <symbol id="i-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M9.5 4.5h-5v5M14.5 4.5h5v5M9.5 19.5h-5v-5M14.5 19.5h5v-5"/>
-    </symbol>
-    <symbol id="i-collapse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M4.5 9.5h5v-5M19.5 9.5h-5v-5M4.5 14.5h5v5M19.5 14.5h-5v5"/>
-    </symbol>
     <!-- The key that opens another pane in this column: the column's two rows
          drawn as what they are, two boxes one above the other. A divider line
          was tried first and reads as a rule rather than a pair — the thing this
@@ -354,6 +348,13 @@
     <symbol id="i-m-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
       <path d="M16.5 4.5l3 3L8 19l-4 1 1-4z"/>
       <path d="M14.5 6.5l3 3"/>
+    </symbol>
+    <symbol id="i-m-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9">
+      <path d="M12 4.5v10M7.8 10.6 12 14.8l4.2-4.2M5 19.5h14"/>
+    </symbol>
+    <symbol id="i-m-save" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
+      <path d="M6 4.5h10l3.5 3.5v10a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V6A1.5 1.5 0 0 1 6 4.5z"/>
+      <path d="M8.5 4.5V9h6V4.5M8 19.5V14h8v5.5"/>
     </symbol>
     <symbol id="i-m-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
       <path d="M14 4.5h5.5V10"/>
@@ -780,9 +781,9 @@
     <!-- A reload of the folder on screen (or of the branch it is read at), for
          the pointer that has no pull-down to give. First of the folder's keys:
          it changes nothing, so it sits furthest from the ones that write. -->
-    <button class="icon-btn" id="btn-files-refresh" aria-label="Refresh"
+    <button class="icon-btn" id="btn-files-refresh" aria-label="Refresh" data-more-narrow
             title="Refresh"><svg><use href="#i-m-reload"/></svg></button>
-    <button class="icon-btn" id="btn-files-add" aria-label="New file, folder or upload"><svg><use href="#i-m-plus"/></svg></button>
+    <button class="icon-btn" id="btn-files-add" data-more-narrow aria-label="New file, folder or upload"><svg><use href="#i-m-plus"/></svg></button>
     <!-- How the folder is drawn and in what order, both remembered across
          reloads (cfg.filesView, cfg.filesSort) and both used for every folder.
          Last of the folder's keys: the two before it act on the folder, this one
@@ -837,12 +838,17 @@
     </div>
     <button class="icon-btn dock-swap" type="button" data-more
             aria-label="Move this pane down"><svg><use href="#i-chev-down"/></svg></button>
-    <!-- Expanded only: the editor header's Wrap key (#btn-editor-wrap) for
-         the workspace's tabs, the same setting, lit while the tab in front
-         wraps (47-workspace.js). -->
+    <!-- The brief screen's menu row (#hc-more-refresh) for a brief in the
+         docked pane or the workspace: a row of the more menu and nothing on
+         the bar, there while the tab in front is a brief (47-workspace.js). -->
+    <button class="icon-btn dock-hc-cmd" type="button" hidden
+            data-more="Refresh command…" aria-label="Refresh command…"></button>
+    <!-- With a file on screen only: the editor header's Wrap key
+         (#btn-editor-wrap) for the workspace's tabs, the same setting, lit
+         while the tab in front wraps (47-workspace.js). -->
     <button type="button" class="icon-btn dock-wrap" aria-pressed="false"
             aria-label="Wrap long lines" title="Wrap long lines">Wrap</button>
-    <!-- Expanded only: the editor header's Vim key (#btn-editor-vim), the
+    <!-- With a file on screen only: the editor header's Vim key (#btn-editor-vim), the
          same setting, and shown only where a hardware keyboard is for the
          same reason (styles.css). -->
     <button type="button" class="icon-btn dock-vim" aria-pressed="false"
@@ -1134,25 +1140,6 @@
     <button type="button" id="btn-editor-vim" class="editor-wrap-toggle"
             aria-label="Vim keybindings" aria-pressed="false">Vim</button>
     <button type="button" id="btn-editor-save">Save</button>
-    <!-- The pane's own two controls again, for the shape where this screen is
-         the pane: a file opened from the docked explorer opens inside it
-         (28-file-explorer.js), and the size it is read at and the way out
-         belong to the pane wherever it is. Hidden in every other shape, and
-         wired by class rather than by id since three bars now carry them. -->
-    <!-- The split key and the menu it drops, the diff head's pair
-         (26-side-pane.js). -->
-    <div class="dock-split-wrap dock-only">
-      <button type="button" class="icon-btn dock-split"
-              aria-haspopup="menu" aria-expanded="false"
-              aria-label="Open another pane in this column"><svg><use href="#i-split"/></svg></button>
-      <div class="dock-split-menu" role="menu"></div>
-    </div>
-    <button class="icon-btn dock-swap" type="button"
-            aria-label="Move this pane down"><svg><use href="#i-chev-down"/></svg></button>
-    <button class="icon-btn dock-only dock-expand" type="button"
-            aria-label="Expand the file pane"><svg><use href="#i-expand"/></svg></button>
-    <button class="icon-btn dock-only dock-close" type="button"
-            aria-label="Close this file"><svg><use href="#i-close"/></svg></button>
   </div>
   <!-- CodeMirror mounts here on the first open; the vendor bundle is injected
        then too, never at boot — the terminal's payload stays lean. -->
@@ -1172,21 +1159,6 @@
     <button class="icon-btn" type="button" id="btn-reader-download"
             aria-label="Download this file"><svg><use href="#i-download"/></svg></button>
     <button type="button" id="btn-reader-edit">Edit</button>
-    <!-- The editor bar's pair, for the same reason. -->
-    <!-- The split key and the menu it drops, the diff head's pair
-         (26-side-pane.js). -->
-    <div class="dock-split-wrap dock-only">
-      <button type="button" class="icon-btn dock-split"
-              aria-haspopup="menu" aria-expanded="false"
-              aria-label="Open another pane in this column"><svg><use href="#i-split"/></svg></button>
-      <div class="dock-split-menu" role="menu"></div>
-    </div>
-    <button class="icon-btn dock-swap" type="button"
-            aria-label="Move this pane down"><svg><use href="#i-chev-down"/></svg></button>
-    <button class="icon-btn dock-only dock-expand" type="button"
-            aria-label="Expand the file pane"><svg><use href="#i-expand"/></svg></button>
-    <button class="icon-btn dock-only dock-close" type="button"
-            aria-label="Close this file"><svg><use href="#i-close"/></svg></button>
   </div>
   <!-- The scroller, so the topbar stays put while the document moves. -->
   <div id="reader-scroll">
@@ -1218,19 +1190,6 @@
         <button type="button" class="view-row" role="menuitem" id="hc-more-refresh">Refresh command…</button>
       </div>
     </div>
-    <!-- The reader's pane keys, for the same reason. -->
-    <div class="dock-split-wrap dock-only">
-      <button type="button" class="icon-btn dock-split"
-              aria-haspopup="menu" aria-expanded="false"
-              aria-label="Open another pane in this column"><svg><use href="#i-split"/></svg></button>
-      <div class="dock-split-menu" role="menu"></div>
-    </div>
-    <button class="icon-btn dock-swap" type="button"
-            aria-label="Move this pane down"><svg><use href="#i-chev-down"/></svg></button>
-    <button class="icon-btn dock-only dock-expand" type="button"
-            aria-label="Expand the file pane"><svg><use href="#i-expand"/></svg></button>
-    <button class="icon-btn dock-only dock-close" type="button"
-            aria-label="Close this file"><svg><use href="#i-close"/></svg></button>
   </div>
   <!-- One line when the changes since the brief's commit were too many to read
        in one answer: no marks then, rather than marks that miss half of them. -->
@@ -2024,32 +1983,14 @@
        the download then sits a gap from the X instead of at an offset measured
        off the X's own width. -->
   <div class="viewer-actions">
-    <!-- Docked, this row is the pane's bar and is read as one: the arrow goes
-         back to the folder the file was tapped in, and the cross at the end
-         closes the pane — the editor's and the reader's arrangement, so one
-         file view in the pane looks exactly like another. The × after them is
-         the full-screen shape's own close and stands down there (styles.css),
-         which is what keeps the row from carrying two crosses at once. -->
+    <!-- A PDF's bar is the editor's, so it starts with the arrow and the ×
+         stands down; the media never show this one (styles.css). -->
     <button class="icon-btn viewer-btn dock-only" type="button" id="btn-viewer-back"
             aria-label="Back to the folder"><svg><use href="#i-back"/></svg></button>
     <!-- A PDF's name, the editor bar's title: only the pdf state shows it,
          where this row is a header in the app's paper (styles.css). -->
     <div class="editor-name viewer-name"><span id="viewer-name"></span></div>
     <button class="icon-btn viewer-btn" type="button" id="btn-viewer-download" aria-label="Download this file"><svg><use href="#i-download"/></svg></button>
-    <!-- The split key and the menu it drops, the diff head's pair
-         (26-side-pane.js). -->
-    <div class="dock-split-wrap dock-only">
-      <button type="button" class="icon-btn viewer-btn dock-split"
-              aria-haspopup="menu" aria-expanded="false"
-              aria-label="Open another pane in this column"><svg><use href="#i-split"/></svg></button>
-      <div class="dock-split-menu" role="menu"></div>
-    </div>
-    <button class="icon-btn viewer-btn dock-swap" type="button"
-            aria-label="Move this pane down"><svg><use href="#i-chev-down"/></svg></button>
-    <button class="icon-btn viewer-btn dock-only dock-expand" type="button"
-            aria-label="Expand the file pane"><svg><use href="#i-expand"/></svg></button>
-    <button class="icon-btn viewer-btn dock-only dock-close" type="button"
-            aria-label="Close this file"><svg><use href="#i-close"/></svg></button>
     <button class="icon-btn viewer-btn viewer-close" type="button" id="btn-viewer-close" aria-label="Close image">&times;</button>
   </div>
   <img id="viewer-img" alt="">

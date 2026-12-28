@@ -56,8 +56,8 @@ function sideType(id) {
 //
 //   { type, els(), close(), setExpanded(on), onRowResize?(), onFold?(hidden) }
 //
-// close() ends in sideDrop(id) or refuses — the docked editor with unsaved work
-// is the one thing in the app that can say no to the column.
+// close() ends in sideDrop(id) or refuses — an explorer with unsaved files is
+// the one thing in the app that can say no to the column.
 const sideInst = {};
 
 function sideRegister(id, inst) { sideInst[id] = inst; }
@@ -163,8 +163,8 @@ function sideSetExpanded(id, on) {
 
 // Puts `id` in the column: a second row under whatever is there, or a row taken
 // off whoever had it — through that pane's own close, so it forgets itself
-// exactly as its own cross would. False is that close saying no (the docked
-// editor asking about unsaved work), and the caller has to stand down with it
+// exactly as its own cross would. False is that close saying no (an explorer
+// asking about unsaved files), and the caller has to stand down with it
 // rather than open half a pane. The refit is what carries the new width to xterm
 // and on to tmux: the terminal has just changed shape, and it only learns that
 // from a fit.
@@ -352,8 +352,7 @@ function sideLayout() {
 
 // ---- the keys in a pane's own bar -------------------------------------------
 // Both of them are in every bar a row can wear one in — the diff's head, the
-// explorer's, the browser's, and the three file views seated in the explorer's
-// row — and each does the same one thing in all of them. Wired under a root
+// explorer's and the browser's — and each does the same one thing in all of them. Wired under a root
 // rather than once over the document, because a second instance of a pane is a
 // runtime copy of its markup: the copy brings its own keys, and they are wired
 // here the same way the shipped ones are.
@@ -419,14 +418,16 @@ function showSplitMenu(wrap, on) {
   // row presses the key that carries its data-more label, so every handler
   // stays the key's own. A hidden key has no row, and the swap has one only
   // while there are two rows to swap.
-  const keys = [...pane.querySelectorAll("[data-more]")].filter((k) => !k.hidden
-    && (!k.classList.contains("dock-swap") || (sideRows.length === 2 && !sideFull)))
+  // The keys a narrow bar gives up (data-more-narrow) have one while they are off it.
+  const keys = [...pane.querySelectorAll("[data-more], [data-more-narrow]")].filter((k) => !k.hidden
+    && (!k.classList.contains("dock-swap") || (sideRows.length === 2 && !sideFull))
+    && !("moreNarrow" in k.dataset && k.getClientRects().length))
     .sort((a, b) => (+a.dataset.moreAt || 0) - (+b.dataset.moreAt || 0));
   if (!keys.length) return;
   menu.appendChild(el("div", { class: "menu-rule", role: "separator" }));
   for (const k of keys) {
     const row = el("button", { type: "button", class: "view-row", role: "menuitem" },
-                   el("span", {}, k.dataset.more || k.getAttribute("aria-label")),
+                   el("span", {}, k.dataset.more || k.dataset.moreNarrow || k.getAttribute("aria-label")),
                    "moreNote" in k.dataset ? el("span", { class: "more-note" }, k.textContent) : null);
     row.addEventListener("click", () => {
       showSplitMenu(wrap, false);
