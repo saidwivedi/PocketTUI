@@ -1083,7 +1083,7 @@
   "id": "files.opened-pictures",
   "group": "Files and code",
   "title": "See what a script opens on the computer",
-  "outcome": "When a script or program in a session opens a picture, video or PDF on the computer, it also appears in the row below the terminal, on every device that has the session open. A session that was already open before the update to 0.9.383 does not do this.",
+  "outcome": "When a script or program in a session opens a picture, video or PDF on the computer, it also appears in the row below the terminal, on every device that has the session open. Sessions started before 0.9.383 do not do this, and neither do some bash setups or pictures that Claude Code opens on a Mac.",
   "where": "The row below the terminal. If it is closed: picture key in the key bar > Media by agents on a phone, More menu in the file browser > Media by agents on a laptop",
   "surface": "both",
   "gates": [
