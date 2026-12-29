@@ -280,11 +280,102 @@ function linksOn(y) {
   return urls.concat(paths).sort((a, b) => a.from - b.from);
 }
 
+// ---- files the agent sent ---------------------------------------------------
+// Claude Code prints a sent file as a table, the path in a column of its own:
+// too long for the column, it goes on in the same column of the next row, with
+// the next column's text in between. No rule about wrapped lines puts that
+// back together, but the paths themselves are known (53-sent-files.js), so
+// they are looked for instead: a known path laid out as pieces that start in
+// one column on rows that follow each other, and used up to its last character.
+
+// {text, path}: every way a sent file's path may be printed, and the path.
+let sentSpellings = [];
+// The most rows one path is followed over.
+const SENT_MAX_ROWS = 16;
+
+// A row's text, with the cell each character sits in: a wide character is two
+// cells and one character, a combining mark none of its own.
+function sentRow(y) {
+  const cols = term.cols, line = y > 0 ? term.buffer.active.getLine(y - 1) : null;
+  if (!line) return null;
+  let text = line.translateToString(false, 0, cols), cells = null;
+  if (text.length !== cols) {
+    text = ""; cells = [];
+    for (let x = 0; x < cols; x++) {
+      const c = line.getCell(x);
+      const s = !c || c.getWidth() === 0 ? "" : c.getChars() || " ";
+      for (let i = 0; i < s.length; i++) cells.push(x);
+      text += s;
+    }
+  }
+  return { text, cell: (i) => (cells ? cells[i] : i),
+           at: (x) => (cells ? cells.indexOf(x) : x) };
+}
+
+// The pieces of `text` from character `i` of row `y` on, one per row as
+// 0-based cells, or null when it is not the whole of it that is printed there.
+function sentPieces(rowAt, text, y, i) {
+  const col = rowAt(y).cell(i), out = [];
+  for (let used = 0, r = rowAt(y); r; r = rowAt(++y), i = r ? r.at(col) : -1) {
+    let n = 0;
+    while (i >= 0 && used + n < text.length && r.text[i + n] === text[used + n]) n++;
+    if (!n || out.length === SENT_MAX_ROWS) return null;
+    out.push({ y, from: r.cell(i), to: r.cell(i + n - 1) });
+    used += n;
+    const rest = r.text.slice(i + n, i + n + 2);
+    // Not the start of a longer path or name.
+    if (used === text.length) return /^(?:[\w\/~-]|\.\w)/.test(rest) ? null : out;
+    // A piece ends where its column does.
+    if (rest && rest[0] !== " ") return null;
+    // A break at a space takes the space with it.
+    if (!rest && text[used] === " ") used++;
+  }
+  return null;
+}
+
+// The sent files printed through row y, a link for each row's piece.
+function sentLinksOn(y) {
+  const rows = new Map(), out = [];
+  const rowAt = (n) => {
+    if (!rows.has(n)) rows.set(n, sentRow(n));
+    return rows.get(n);
+  };
+  for (let top = y; sentSpellings.length && top > y - SENT_MAX_ROWS && rowAt(top); top--) {
+    const text = rowAt(top).text;
+    for (const s of sentSpellings) {
+      for (let i = text.indexOf(s.text[0]); i !== -1; i = text.indexOf(s.text[0], i + 1)) {
+        if (i && /[\w\/.~-]/.test(text[i - 1])) continue;
+        const got = sentPieces(rowAt, s.text, top, i);
+        if (!got || got[got.length - 1].y < y) continue;
+        for (const p of got) {
+          out.push({ path: s.path, sent: true, start: { x: p.from + 1, y: p.y },
+                     end: { x: p.to + 1, y: p.y } });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// Every link a row has: a sent file takes the place of whatever the rules
+// above made of the same cells.
+function linksAt(y) {
+  const sent = sentLinksOn(y), links = linksOn(y);
+  if (!sent.length) return links;
+  const pos = (p) => p.y * term.cols + p.x;
+  return sent.concat(links.filter((f) => !sent.some((s) =>
+    pos(f.start) <= pos(s.end) && pos(s.start) <= pos(f.end))));
+}
+
 // The one place both ways of tapping a link end up: xterm resolves the link
 // under the pointer itself, while a touch never delivers the mousemove it wants
 // and 22-drag-scroll.js hit-tests the tap's own cell instead. Two call sites,
 // one meaning.
 function activateLink(link) {
+  if (link.sent) {
+    sentExists(link.path).then((ok) => { if (ok) activateLink({ path: link.path }); });
+    return;
+  }
   if (link.url) {
     if (browsePaneWanted(link.url)) openBrowser(link.url);
     else openUrl(link.url);
@@ -297,7 +388,7 @@ function activateLink(link) {
 }
 
 function provideTermLinks(y, callback) {
-  const links = linksOn(y)
+  const links = linksAt(y)
     // xterm asks per row and drops what does not cover the row it asked about.
     .filter(f => f.start.y <= y && f.end.y >= y)
     .map(f => ({
@@ -313,7 +404,7 @@ function provideTermLinks(y, callback) {
 function linkAt(x, y) {
   const cols = term.cols;
   const pos = y * cols + x;
-  return linksOn(y).find(f =>
+  return linksAt(y).find(f =>
     f.start.y * cols + f.start.x <= pos && pos <= f.end.y * cols + f.end.x) || null;
 }
 

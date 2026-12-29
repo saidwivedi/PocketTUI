@@ -1562,7 +1562,9 @@ def _terminal_links(doc, tmp_path, cases):
     """Run the terminal link matcher (08-links.js) over rows of text, as a
     buffer of hard-newline rows the way tmux repaints them. Answers, per case
     and row, the paths the mouse path's provider returns for that row and the
-    paths a tap on any cell of that row resolves to."""
+    paths a tap on any cell of that row resolves to. A case's `sent` is the
+    files the agent sent, as {text, path}; a tab after a character in a row
+    makes it a wide one."""
     at = doc.index("\nconst LOCAL_PATH_RE") + 1
     code = _js_chunk(doc, "const FILES_MEDIA_RE") + "\n" + \
         doc[at:doc.index("\n// Which of the two things a tapped URL", at)]
@@ -1571,8 +1573,12 @@ let term;
 const out = [];
 for (const c of %s) {
   const rows = c.rows.map(r => r.padEnd(c.cols, " "));
+  sentSpellings = c.sent || [];
   term = { cols: c.cols, buffer: { active: { getLine: i => rows[i] === undefined ? undefined
-    : { isWrapped: false, translateToString: (trim, s, e) => rows[i].slice(s, e) } } } };
+    : { isWrapped: false,
+        translateToString: (trim, s, e) => rows[i].slice(s, e).replaceAll("\\t", ""),
+        getCell: x => ({ getWidth: () => rows[i][x] === "\\t" ? 0 : rows[i][x + 1] === "\\t" ? 2 : 1,
+                         getChars: () => rows[i][x] === " " ? "" : rows[i][x] }) } } } };
   out.push(rows.map((_, i) => {
     let provided;
     provideTermLinks(i + 1, l => { provided = l; });
@@ -1641,6 +1647,60 @@ def test_a_wrapped_path_join_leaves_unrelated_rows_apart(doc, tmp_path, name, co
     for i, want in enumerate(links[:len(rows)]):
         assert got[i]["provided"] == want, (name, i + 1)
         assert got[i]["tapped"] == want, (name, i + 1)
+
+
+_SENT = "/tmp/agent-1000/s/564899950403/scratchpad/loss_curves.png"
+_SENT_CARD = [
+    "● Validation loss for the three runs",
+    "  ›      /tmp/agent-1000/s/564899950403/scratchp (57.8",
+    "  [image]ad/loss_curves.png                      KB)",
+]
+
+
+@pytest.mark.parametrize("name,cols,rows,sent,links", [
+    ("the card at 55 columns", 55, _SENT_CARD, {_SENT: []},
+     [[], [_SENT], [_SENT]]),
+    ("two files in one card", 55,
+     _SENT_CARD + ["  ›      /tmp/agent-1000/s/564899950403/scratchp (1.2",
+                   "         ad/runs.zip                            MB)"],
+     {_SENT: [], "/tmp/agent-1000/s/564899950403/scratchpad/runs.zip": []},
+     [[], [_SENT], [_SENT]] + 2 * [["/tmp/agent-1000/s/564899950403/scratchpad/runs.zip"]]),
+    ("a card one row high", 90, ["  › [image] " + _SENT + " (57.8KB)"], {_SENT: []},
+     [[_SENT]]),
+    ("three rows", 40, ["  ›      /tmp/agent-1000/s/5648 (57", "  [image]99950403/scratchpad/lo .8",
+                        "         ss_curves.png          KB)"], {_SENT: []},
+     3 * [[_SENT]]),
+    ("under the home folder", 40, ["  ›      ~/runs/plots/loss (57.8", "  [image]_curves.png       KB)"],
+     {"/home/user/runs/plots/loss_curves.png": ["~/runs/plots/loss_curves.png"]},
+     2 * [["/home/user/runs/plots/loss_curves.png"]]),
+    ("from the working folder", 40, ["  › [image] out/loss curves.png (58KB)"],
+     {"/srv/project/out/loss curves.png": ["out/loss curves.png"]},
+     [["/srv/project/out/loss curves.png"]]),
+    ("wide characters before it", 40, ["图\t表\t /srv/図\t/a.png (58KB)"],
+     {"/srv/図/a.png": []}, [["/srv/図/a.png"]]),
+    # Not the sent file: a longer path, and one whose rest is not there.
+    ("a longer path", 60, ["see /srv/a.png/b and /srv/a.png.bak and x/srv/a.png"],
+     {"/srv/a.png": []}, None),
+    ("the rest is another", 55, _SENT_CARD[:2] + ["  [image]ad/other.png"], {_SENT: []}, None),
+    # Beside one, an ordinary link is what it was.
+    ("an ordinary link on the row", 70, ["/srv/a.png and /srv/b.png, https://example.com/x"],
+     {"/srv/a.png": []}, [["/srv/a.png", "/srv/b.png", "https://example.com/x"]]),
+])
+def test_a_sent_file_links_whole_from_every_row_of_its_card(doc, tmp_path, name, cols,
+                                                            rows, sent, links):
+    """Claude Code's card for a sent file breaks the path inside a column of
+    its own, with the size column between its pieces, so the path rule made a
+    wrong path of its first row. A path known to be sent is matched whole.
+    `links` None: the rows link exactly as with nothing sent."""
+    spellings = [{"text": t, "path": p} for p, also in sent.items() for t in [p, *also]]
+    got, plain = _terminal_links(doc, tmp_path, [
+        {"cols": cols, "rows": rows, "sent": spellings}, {"cols": cols, "rows": rows}])
+    if links is None:
+        assert got == plain
+        return
+    for i, (want, row) in enumerate(zip(links, got)):
+        assert sorted(row["tapped"]) == sorted(want), (name, i + 1)
+        assert len(row["provided"]) == len(want), (name, i + 1)
 
 
 def _explorer_popstate(doc):

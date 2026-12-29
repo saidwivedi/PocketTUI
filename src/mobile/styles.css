@@ -1530,6 +1530,90 @@ html.term-open, body.term-open {
   font-variant-numeric: tabular-nums;
 }
 
+/* What Claude Code sent last (53-sent-files.js), between the terminal and the
+   compose bar and in its material. The height is fixed: only the bar coming or
+   going may resize the terminal, never what is in it. */
+#sent-bar {
+  display: none;
+  flex: 0 0 auto;
+  align-items: center;
+  height: 61px;
+  padding: 0 4px 0 8px;
+  background: color-mix(in srgb, var(--card) 94%, transparent);
+  backdrop-filter: saturate(1.4) blur(14px);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  border-top: 1px solid var(--hair);
+  overflow: hidden;
+  z-index: 20;
+}
+#sent-bar.show { display: flex; }
+/* The content slides, not the bar: the terminal is resized once, up front. */
+#sent-bar > * { animation: sent-in 0.22s ease-out; }
+@keyframes sent-in { from { transform: translateY(100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  #sent-bar > * { animation: none; }
+}
+#sent-bar button {
+  border: none;
+  background: transparent;
+  color: var(--secondary);
+  padding: 0;
+  cursor: pointer;
+  -webkit-user-select: none; user-select: none;
+}
+.sent-files { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; }
+#sent-bar .sent-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex; align-items: center; gap: 10px;
+  text-align: left;
+  font-family: var(--sans);
+}
+.sent-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sent-caption {
+  font-size: 14px; line-height: 19px;
+  color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* The name gives way before the size does. */
+.sent-meta { display: flex; font-size: 12px; line-height: 16px; color: var(--tertiary); }
+.sent-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sent-size { flex: 0 0 auto; white-space: pre; }
+/* Several files: a row that scrolls sideways, cut through a tile where there
+   are more than fit so that it shows it does. */
+.sent-strip {
+  flex: 0 0 auto;
+  max-width: 50%;
+  display: flex; gap: 6px;
+  margin-right: 10px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.sent-strip::-webkit-scrollbar { display: none; }
+.sent-tile { flex: 0 0 auto; border-radius: 8px; }
+#sent-bar .file-slot { width: 44px; height: 44px; border-radius: 8px; background: var(--paper-rec); }
+/* A white page or plot on the bar's own near-white has no edge otherwise. */
+#sent-bar .file-slot.has-thumb::after {
+  content: ""; position: absolute; inset: 0;
+  border: 1px solid var(--hair); border-radius: inherit;
+}
+#sent-bar .file-ic { width: 26px; height: 26px; color: var(--secondary); }
+.sent-mark {
+  position: absolute; top: 2px; right: 2px;
+  color: var(--tertiary);
+}
+.sent-mark svg { display: block; width: 11px; height: 11px; }
+#sent-bar .sent-get, #sent-dismiss {
+  flex: 0 0 auto;
+  width: 44px; height: 44px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+#sent-bar .sent-get svg { width: 19px; height: 19px; }
+#sent-dismiss svg { width: 17px; height: 17px; }
+#sent-bar button:active { opacity: 0.6; }
+
 /* Retry hint for a take whose upload failed — a slim strip between the terminal
    and the compose bar, shown only while there is audio in hand and nothing else
    happening. Same shape as the add-to-home-screen hint (tinted well, hairline,

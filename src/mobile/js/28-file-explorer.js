@@ -3112,6 +3112,10 @@ const api = {
   isDocked: () => filesDocked,
   isOpen: () => root.classList.contains("active"),
   isExpanded: () => !!(ws && ws.on),
+  // Somebody is typing in this pane or has edits in it that are not saved: a
+  // file nobody asked for keeps out.
+  isBusy: () => !!(ws && ws.dirtyCount())
+    || (typingFocus() && root.contains(document.activeElement)),
   // The path of the file over the docked listing, or "" for none.
   fileShown: () => (ws && ws.solo ? ws.solo.path : ""),
   openTab,
@@ -3120,6 +3124,8 @@ const api = {
   setActive: (on) => root.classList.toggle("active", on),
   open: openExplorer,
   openPath: openPath,
+  openPdf: openPdf,
+  openRendered: openRendered,
   openAtCwd: filesOpenAtCwd,
   followSession: followSession,
   followCwd: followPaneCwd,

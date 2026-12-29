@@ -117,6 +117,7 @@ JS_FRAGMENTS = (
     "50-source-control.js",
     "51-drafts.js",
     "52-custom-keys.js",
+    "53-sent-files.js",
     "27-boot.js",
 )
 

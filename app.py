@@ -126,10 +126,12 @@ async def lifespan(app: FastAPI):
     """
     task = asyncio.create_task(watcher_loop())
     ping_task = asyncio.create_task(ping_loop())
+    sent_task = asyncio.create_task(sent_loop())
     try:
         yield
     finally:
         ping_task.cancel()
+        sent_task.cancel()
         task.cancel()
         try:
             await task
@@ -1623,6 +1625,11 @@ def server_capabilities() -> dict:
         # Strictly checked by the shell: an older server ignores the field and
         # 404s the route, and its sheet stays the name field alone.
         "session_start": True,
+        # The "sent" control frame on /ws/attach: the files Claude Code has
+        # sent the user in the attached session. Pushed, so the shell has
+        # nothing to ask for: an older server never sends the frame and its
+        # shell shows no bar.
+        "sent_files": True,
     }
 
 
@@ -10727,7 +10734,7 @@ class Attachment:
 
     __slots__ = ("pid", "fd", "out", "done", "retired", "session", "dev",
                  "visible", "last_seen", "last_claim", "live", "linger_task",
-                 "reader", "pending", "paused")
+                 "reader", "pending", "paused", "sent")
 
     def __init__(self, pid: int, fd: int, out: asyncio.Queue,
                  session: str = "", dev: str = "") -> None:
@@ -10760,6 +10767,9 @@ class Attachment:
         self.reader = None
         self.pending = 0
         self.paused = False
+        # Ids of the sent files this connection's client has been told of
+        # (sent_loop).
+        self.sent: set[str] = set()
 
     def retire(self) -> None:
         # `live` goes down with the socket, not with the teardown that follows
@@ -10794,6 +10804,7 @@ class Attachment:
         self.done = asyncio.Event()
         self.retired = asyncio.Event()
         self.last_seen = time.monotonic()
+        self.sent = set()
 
     def notify(self, text: str) -> None:
         """Queue one JSON control message for this connection's client."""
@@ -11743,6 +11754,9 @@ async def ws_attach(ws: WebSocket, session_name: str) -> None:
             if not await write_input(text.encode("utf-8")):
                 break
             watch_saw_input(session_name)
+
+    if SENT_KICK is not None:
+        SENT_KICK.set()
 
     tasks = [asyncio.create_task(pump_out()), asyncio.create_task(pump_in()),
              asyncio.create_task(me.retired.wait())]
@@ -13251,15 +13265,11 @@ def restore_session_id(agent: str, pid: int, home: Path | None = None,
     return ""
 
 
-def restore_resume_for(pane_pid: str, tree: dict, home: Path | None = None,
-                       open_files=restore_open_files, cwd: str = "",
-                       proc_info=None) -> str:
-    """The command that resumes the agent running under a pane's shell: the
-    nearest descendant named in RESTORE_RESUME, resumed by its conversation
-    id, or by the folder's latest conversation when no id was found; "" when
-    no agent runs there."""
+def restore_agent_under(pane_pid: str, tree: dict) -> tuple[str, int, int] | None:
+    """The agent running under a pane's shell, as (name, pid, parent pid): the
+    nearest descendant named in RESTORE_RESUME, or None."""
     if not pane_pid.isdigit():
-        return ""
+        return None
     queue = [int(pane_pid)]
     seen = set(queue)
     while queue:
@@ -13269,12 +13279,24 @@ def restore_resume_for(pane_pid: str, tree: dict, home: Path | None = None,
                 continue
             seen.add(child)
             if name in RESTORE_RESUME:
-                _, exact, latest = RESTORE_RESUME[name]
-                sid = restore_session_id(name, child, home, open_files,
-                                         cwd, pid, proc_info)
-                return exact.format(id=sid) if sid else latest
+                return name, child, pid
             queue.append(child)
-    return ""
+    return None
+
+
+def restore_resume_for(pane_pid: str, tree: dict, home: Path | None = None,
+                       open_files=restore_open_files, cwd: str = "",
+                       proc_info=None) -> str:
+    """The command that resumes the agent running under a pane's shell, by its
+    conversation id, or by the folder's latest conversation when no id was
+    found; "" when no agent runs there."""
+    found = restore_agent_under(pane_pid, tree)
+    if found is None:
+        return ""
+    name, pid, parent = found
+    _, exact, latest = RESTORE_RESUME[name]
+    sid = restore_session_id(name, pid, home, open_files, cwd, parent, proc_info)
+    return exact.format(id=sid) if sid else latest
 
 
 def restore_cmdline(pid: int) -> str:
@@ -13724,6 +13746,232 @@ def restore_count() -> int:
     poll."""
     with RESTORE_LOCK:
         return len(restore_state()["pending"])
+
+
+# ---------------------------------------------------------------------------
+# Files the agent sends
+# ---------------------------------------------------------------------------
+# Claude Code's SendUserFile tool hands the user files, and in a terminal all
+# there is to see of it is a text card. Each send is also one line of the
+# conversation's log, ~/.claude/projects/<slug>/<session id>.jsonl, so while a
+# client is attached to a session the logs of the Claude Code processes in its
+# panes are followed, and every send found goes to that client as a "sent"
+# control frame. The log is only ever read forward: once from its start, which
+# is what finds the cards further up the scrollback, then its appended lines.
+
+SENT_POLL_S = 1.5
+
+# The shortest wait between two walks of the process tree for one pane.
+SENT_LOOK_S = 6.0
+
+# Sends a client is told of, newest kept: what its bar and its card links know.
+SENT_MAX = 200
+
+SENT_CAPTION_MAX = 300
+
+
+@dataclasses.dataclass
+class SentLog:
+    """One conversation log, and how far into it we have read."""
+
+    path: Path | None = None
+    ino: int = 0
+    offset: int = 0
+    calls: set = dataclasses.field(default_factory=set)
+    sends: dict = dataclasses.field(default_factory=dict)
+
+
+@dataclasses.dataclass
+class SentPane:
+    """One pane: the Claude Code process in it and the conversations it has
+    been in while we watched (/clear starts another under the same process)."""
+
+    agent: int = 0
+    looked: float = float("-inf")
+    logs: list = dataclasses.field(default_factory=list)
+
+
+# Both touched only by sent_poll, which only sent_loop runs.
+SENT_LOGS: dict[str, SentLog] = {}      # by conversation id
+SENT_PANES: dict[str, SentPane] = {}    # by the pid of the pane's shell
+
+# Wakes sent_loop for a client that has just attached; the running loop's own.
+SENT_KICK: asyncio.Event | None = None
+
+
+def sent_file(att, cwd: str) -> dict | None:
+    """One attachment as the client gets it. `also` is the other ways a
+    program may print the path: under ~, and from the conversation's folder."""
+    path = att.get("path") if isinstance(att, dict) else None
+    if not isinstance(path, str) or not os.path.isabs(path):
+        return None
+    size = att.get("size")
+    also = ["~/" + path[len(root) + 1:] if tilde else path[len(root) + 1:]
+            for root, tilde in ((str(Path.home()), True), (cwd.rstrip("/"), False))
+            if root and path.startswith(root + "/")]
+    return {"path": path, "size": size if isinstance(size, int) else None,
+            "also": also}
+
+
+def sent_feed(log_: SentLog, line: bytes) -> None:
+    """Take in one log line: a SendUserFile call, or the result of one.
+
+    Other tools' results can carry an "attachments" list too, so a result
+    counts only when it answers a call seen by that name. The call's id also
+    names the send: a resumed conversation repeats its records, id and all.
+    """
+    try:
+        rec = json.loads(line)
+    except ValueError:
+        return
+    message = rec.get("message") if isinstance(rec, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    for block in content if isinstance(content, list) else ():
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "tool_use" and block.get("name") == "SendUserFile":
+            log_.calls.add(block.get("id"))
+        call = block.get("tool_use_id")
+        if (block.get("type") != "tool_result" or call not in log_.calls
+                or call in log_.sends):
+            continue
+        # None in some replayed records.
+        result = rec.get("toolUseResult")
+        atts = result.get("attachments") if isinstance(result, dict) else None
+        cwd = rec.get("cwd")
+        files = [f for a in (atts if isinstance(atts, list) else ())
+                 if (f := sent_file(a, cwd if isinstance(cwd, str) else ""))]
+        if files:
+            caption = result.get("caption")
+            log_.sends[call] = {
+                "id": call, "ts": _restore_iso_utc(rec.get("timestamp")) or 0,
+                "caption": (caption[:SENT_CAPTION_MAX]
+                            if isinstance(caption, str) else ""),
+                "files": files}
+
+
+def sent_read(log_: SentLog) -> None:
+    """Read what the log has grown by. A last line still being written is left
+    for the next read, and a log cut short or replaced is read again from its
+    start (sent_feed drops what it already has)."""
+    try:
+        with open(log_.path, "rb") as fh:
+            st = os.fstat(fh.fileno())
+            if st.st_ino != log_.ino or st.st_size < log_.offset:
+                log_.ino, log_.offset = st.st_ino, 0
+            if st.st_size == log_.offset:
+                return
+            fh.seek(log_.offset)
+            for line in fh:
+                if not line.endswith(b"\n"):
+                    return
+                log_.offset += len(line)
+                # A log is mostly other records, some of them megabytes.
+                if b"SendUserFile" in line or b'"attachments"' in line:
+                    sent_feed(log_, line)
+    except OSError:
+        log_.path = None
+
+
+def sent_log_path(sid: str, home: Path) -> Path | None:
+    try:
+        return max((home / ".claude" / "projects").glob(f"*/{sid}.jsonl"),
+                   key=lambda p: p.stat().st_mtime, default=None)
+    except OSError:
+        return None
+
+
+def sent_agent_id(pid: int, home: Path) -> str:
+    """The conversation a Claude Code process is in now, or "" once it is
+    gone: one that was killed leaves its session file behind."""
+    if not pid:
+        return ""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return ""
+    except OSError:
+        pass
+    return restore_session_id("claude", pid, home)
+
+
+def sent_poll(views: dict[str, str], home: Path | None = None,
+              now: float | None = None) -> dict[str, list[dict]]:
+    """The sends of every session in `views` (device view -> the session it
+    watches), oldest first, after reading what their logs have grown by."""
+    home = Path.home() if home is None else home
+    now = time.monotonic() if now is None else now
+    rc, out = tmux("list-panes", "-a", "-F", "#{session_name}\t#{pane_pid}")
+    if rc != 0:
+        return {}
+    panes: dict[str, list[str]] = {}
+    for line in out.splitlines():
+        name, _, pid = line.partition("\t")
+        if pid.isdigit():
+            panes.setdefault(name, []).append(pid)
+    for pid in SENT_PANES.keys() - {p for pids in panes.values() for p in pids}:
+        del SENT_PANES[pid]
+
+    # The view's own panes are its session's, under a name that outlives a
+    # rename; one tmux is still making is read under the session's.
+    watched = {view: panes.get(view) or panes.get(session, [])
+               for view, session in views.items()}
+    tree = None
+    for pid in {p for pids in watched.values() for p in pids}:
+        pane = SENT_PANES.setdefault(pid, SentPane())
+        sid = sent_agent_id(pane.agent, home)
+        if not sid and now - pane.looked >= SENT_LOOK_S:
+            pane.looked = now
+            tree = restore_process_tree() if tree is None else tree
+            found = restore_agent_under(pid, tree)
+            # tmux can also have been told to run Claude Code as the pane.
+            pane.agent = (found[1] if found and found[0] == "claude"
+                          else int(pid))
+            sid = sent_agent_id(pane.agent, home)
+        if sid and sid not in pane.logs:
+            pane.logs.append(sid)
+    for sid in SENT_LOGS.keys() - {s for p in SENT_PANES.values() for s in p.logs}:
+        del SENT_LOGS[sid]
+
+    sends = {}
+    for view, pids in watched.items():
+        found = {}
+        for sid in dict.fromkeys(s for p in pids for s in SENT_PANES[p].logs):
+            log_ = SENT_LOGS.setdefault(sid, SentLog())
+            if log_.path is None:
+                log_.path = sent_log_path(sid, home)
+            if log_.path is not None:
+                sent_read(log_)
+            found.update(log_.sends)
+        sends[view] = sorted(found.values(), key=lambda s: s["ts"])[-SENT_MAX:]
+    return sends
+
+
+async def sent_loop() -> None:
+    """Tell every attached client of the sends it has not heard of: all of
+    them right after it attaches, then each as it is made. Idle while nobody
+    is attached."""
+    global SENT_KICK
+    SENT_KICK = asyncio.Event()
+    while True:
+        try:
+            live = {view: att for view, att in ATTACHED.items() if att.live}
+            if live:
+                sends = await asyncio.to_thread(
+                    sent_poll, {view: att.session for view, att in live.items()})
+                for view, att in live.items():
+                    fresh = [s for s in sends.get(view, ())
+                             if s["id"] not in att.sent]
+                    if att.live and fresh:
+                        att.sent.update(s["id"] for s in fresh)
+                        att.notify(json.dumps({"type": "sent", "sends": fresh}))
+        except Exception as e:  # noqa: BLE001 (the loop outlives any tick)
+            log(f"sent files error: {e!r}")
+        try:
+            await asyncio.wait_for(SENT_KICK.wait(), SENT_POLL_S)
+        except asyncio.TimeoutError:
+            pass
+        SENT_KICK.clear()
 
 
 # ---------------------------------------------------------------------------

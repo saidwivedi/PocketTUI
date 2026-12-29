@@ -723,6 +723,8 @@ function openTerminal(name, resumed) {
   // a box the strip is already taking its share of. Quiet — opening a session
   // must not raise a keyboard.
   if (touchOnly()) setCompose(true, true);
+  // The sent-file bar is the session's own, and takes rows too.
+  sentOpened(name);
   // The screen comes on view here, so its keyboard geometry is decided now
   // rather than at the next viewport event: a keyboard already up, or a pin
   // left over from a previous visit, must not wait for one.
@@ -985,6 +987,8 @@ function connect() {
         // row's badge and the notification are the signal, so it drops like
         // an unknown frame.
         if (ctl && ctl.type === "prompt") return;
+        // Files Claude Code sent in this session (53-sent-files.js).
+        if (ctl && ctl.type === "sent") { sentFrame(ctl.sends); return; }
         // A control frame this build does not know — a newer server's. Writing
         // raw JSON into the grid helps nobody; drop it.
         if (ctl) return;

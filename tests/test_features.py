@@ -32,6 +32,9 @@ CAPS_WITHOUT_RECORD = {
     # The streamed 2 GB explorer upload is the files.upload record (needs fs);
     # the flag only says which size cap and pre-send check the shell uses.
     "upload_stream",
+    # The bar for a file Claude Code sends has no record yet; move this to its
+    # `needs` once it has one.
+    "sent_files",
 }
 
 
