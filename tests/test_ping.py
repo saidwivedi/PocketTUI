@@ -1,12 +1,14 @@
 """The server's daily install check (app.py): one POST a UTC day at most,
 carrying only the install id, the version and the platform, and nothing at
-all when it is switched off. The sender is replaced, so nothing leaves the
-machine.
+all when it is switched off. The sender is replaced, or pointed at this
+machine, so nothing leaves it.
 """
 
 import json
 import re
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -98,3 +100,31 @@ def test_real_sender_fails_silently_and_fast(monkeypatch):
     monkeypatch.setattr(A, "PING_URL", "http://127.0.0.1:9/api/ping")
     assert A.send_ping({"id": "x"}) is False
 
+
+@pytest.mark.parametrize("version,agent", [
+    ("0.9.386", "PocketTUI/0.9.386"),
+    ("0.9.386\r\nX-Bad: \u00e9", "PocketTUI/0.9.386X-Bad"),
+    ("", "PocketTUI"),
+])
+def test_real_sender_names_itself(monkeypatch, version, agent):
+    # Cloudflare turns urllib's own agent away before the Function runs.
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            seen.append((self.path, self.headers.get_all("User-Agent"),
+                         self.headers["X-Bad"], json.loads(body)))
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    payload = {"id": "0" * 32, "v": version, "os": "linux", "arch": "x86_64"}
+    with HTTPServer(("127.0.0.1", 0), Handler) as srv:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        monkeypatch.setattr(A, "PING_URL", f"http://127.0.0.1:{srv.server_port}/api/ping")
+        assert A.send_ping(payload) is True
+        srv.shutdown()
+    assert seen == [("/api/ping", [agent], None, payload)]

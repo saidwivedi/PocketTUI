@@ -16034,10 +16034,18 @@ def ping_payload(install_id: str) -> dict:
     return {"id": install_id, "v": installed_version(), "os": os_name, "arch": arch}
 
 
+def ping_agent(version: str) -> str:
+    """The check's User-Agent. Cloudflare answers urllib's own with a 403
+    (error 1010) before the Function runs, so the request has to name itself."""
+    v = re.sub(r"[^0-9A-Za-z.\-]", "", version)[:20]
+    return f"PocketTUI/{v}" if v else "PocketTUI"
+
+
 def send_ping(payload: dict) -> bool:
     req = urllib.request.Request(
         PING_URL, data=json.dumps(payload).encode("utf-8"), method="POST",
-        headers={"Content-Type": "application/json"})
+        headers={"Content-Type": "application/json",
+                 "User-Agent": ping_agent(payload.get("v", ""))})
     try:
         with urllib.request.urlopen(req, timeout=PING_TIMEOUT_S) as r:
             return 200 <= r.status < 300
