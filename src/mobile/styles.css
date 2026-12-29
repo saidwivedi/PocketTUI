@@ -3764,12 +3764,18 @@ html.term-open #dbg-panel { opacity: 0.85; }
   display: none;
   align-items: center; justify-content: center;
   padding: calc(8px + var(--safe-top)) 8px calc(8px + var(--safe-bot));
-  background: rgba(12, 10, 7, 0.97);
+  background: rgba(12, 10, 7, calc(0.97 * var(--veil, 1)));
   z-index: 400;
 }
 .viewer.show { display: flex; }
-/* Two quick taps are two taps (54-sent-paging.js), not the browser's zoom. */
-.viewer:not(.pdf) { touch-action: manipulation; }
+/* Taps and swipes are the viewer's own (54-sent-paging.js), not the browser's
+   zoom, nor a pull on the page behind it. */
+.viewer:not(.pdf) { touch-action: none; }
+/* On its way down (dropPut), then let go of. */
+.viewer > :is(.viewer-actions, .viewer-count, .viewer-step) { opacity: var(--veil, 1); }
+.viewer.settling, .viewer.settling > :is(.viewer-actions, .viewer-count, .viewer-step) {
+  transition: background-color 0.22s ease-out, opacity 0.22s ease-out;
+}
 .viewer img, .viewer video {
   max-width: 100%; max-height: 100%;
   border-radius: 4px;

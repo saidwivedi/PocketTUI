@@ -18,9 +18,10 @@ function sentPulls(up, dx, dy) {
   return Math.abs(dy) > Math.abs(dx) && (dy < 0) === up;
 }
 
-// Whether one let go there, moving at `v` px/ms its way, goes through.
-function sentPulled(by, v, h) {
-  return v > 0.4 ? by > 24 : by > h / 3 && v > -0.4;
+// Whether one let go there, moving at `v` px/ms its way, goes through: a flick
+// does, and one that got `far`.
+function sentPulled(by, v, far) {
+  return v > 0.4 ? by > 24 : by > far && v > -0.4;
 }
 
 function sentPullBegin(g) {
@@ -81,7 +82,7 @@ function sentPullEnd() {
     if (!g) return;
     // A finger that stopped before it was lifted has no speed left.
     const v = Date.now() - g.at > 80 ? 0 : g.v;
-    if (e.type === "touchend" && sentPulled(g.by, v, g.h)) {
+    if (e.type === "touchend" && sentPulled(g.by, v, g.h / 3)) {
       if (g.up) sentSheetOpen(true); else sentSheetMin();
     }
   };

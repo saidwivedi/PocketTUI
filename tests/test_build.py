@@ -1867,7 +1867,7 @@ def test_the_viewer_pages_through_the_sent_pictures(doc, tmp_path):
         "function sentPager(", "function sentCopied(", "function pagerStart(",
         "async function pagerCheck(", "function pagerLook(", "function pagerFill(",
         "async function pagerLoad(", "function pagerReady(", "function pagerDropSide(",
-        "function pagerLand(", "async function pagerStep(")) + """
+        "function pagerLand(", "async function pagerStep(", "function dropRest(")) + """
 const ids = ["b", "clip.mp4", "notes", "gone", "gone2", "a", "c"], of = (id) => ({ id, f: { path: "/x/" + id, size: 1 } });
 const all = ids.map(of), sentId = (x) => x.id, sentList = () => [], sentStripFiles = () => all;
 const sentKind = (p) => (/notes/.test(p) ? "text" : /model/.test(p) ? "mesh" : "media");
@@ -1888,7 +1888,8 @@ const dropped = [], pagerDrop = (p, s) => { s.gone = true; dropped.push(s.path);
 const loads = [], fillViewer = (path) => { loads.push(path); };
 const showImage = (path, p) => { if (p !== viewerPager) { viewerPath = path; pagerStart(p); fillViewer(path); } };
 const pagerSettle = (p) => { const d = p.done; p.done = null; if (d) d(); };
-const pagerSpring = () => { sprung++; };
+const pagerSpring = () => { sprung++; }, viewerMedia = () => nodes["viewer-img"];
+let viewerDrop = null;
 const pagerGlide = (p, to, ms, done) => { p.done = done; };
 const wait = () => new Promise((r) => setTimeout(r, 5));
 const open = (x) => { showImage("/copy/" + x.id, sentPager(x)); return viewerPager; };
@@ -1930,12 +1931,12 @@ console.log(JSON.stringify(got));
 def test_what_a_touch_on_a_sent_picture_does(doc, tmp_path):
     out = _node_json(tmp_path, "touch.mjs", "\n".join(_js_chunk(doc, h) for h in (
         "function pagerTapped(", "function pagerDrag(", "function pagerFar(")) + """
-let viewerPager = null, touch = true, zoomed = false, went = [];
+let viewerPager = null, viewerSwipedAt = 0, touch = true, zoomed = false, went = [];
 const nodes = { viewer: { getBoundingClientRect: () => ({ left: 0, width: 390 }) }, "viewer-img": {}, "viewer-video": {} };
 const $ = (id) => nodes[id], touchOnly = () => touch, pagerStep = (d) => went.push(d);
 const viewerZoom = { zoomed: () => zoomed };
 const tap = (x, on = "viewer", n = 3, swiped = 0) => {
-  viewerPager = { items: Array(n), swiped }; went = [];
+  viewerPager = { items: Array(n) }; viewerSwipedAt = swiped; went = [];
   return [pagerTapped({ clientX: x, target: nodes[on] }), ...went];
 };
 const got = { left: tap(20), middle: tap(195), right: tap(380),
@@ -1944,8 +1945,9 @@ const got = { left: tap(20), middle: tap(195), right: tap(380),
 zoomed = true; got.zoomed = tap(380, "viewer-img"); zoomed = false;
 touch = false; got.mouse = tap(380);
 viewerPager = null; got.none = pagerTapped({ clientX: 380, target: nodes.viewer });
-const edge = { edge: true, pages: true }, mid = { edge: false, pages: true }, line = { edge: false, pages: false };
-got.drags = [pagerDrag(edge, 9, 2), pagerDrag(edge, -9, 2), pagerDrag(mid, 9, 2), pagerDrag(mid, 5, 9), pagerDrag(line, 9, 2)];
+const edge = { edge: true, pages: true, drops: true }, mid = { pages: true, drops: true }, one = { drops: true }, line = {};
+got.drags = [pagerDrag(edge, 9, 2), pagerDrag(edge, -9, 2), pagerDrag(mid, 9, 2), pagerDrag(one, 9, 2), pagerDrag(line, 9, 2)];
+got.down = [pagerDrag(mid, 5, 9), pagerDrag(edge, 2, 9), pagerDrag(one, -5, 9), pagerDrag(mid, 5, -9), pagerDrag(line, 5, 9)];
 got.far = [pagerFar(-100, 0, 390), pagerFar(-60, 0, 390), pagerFar(-60, -0.6, 390), pagerFar(-60, 0.6, 390), pagerFar(-20, -2, 390)];
 console.log(JSON.stringify(got));
 """)
@@ -1956,7 +1958,36 @@ console.log(JSON.stringify(got));
         "video": [False], "alone": [False], "swiped": [True],
         "zoomed": [False], "mouse": [False], "none": False,
         "drags": ["back", None, "page", None, None],
+        # Down closes; up, and the timeline of a video, are left alone.
+        "down": ["down", "down", "down", None, None],
         "far": [True, False, True, False, False]}
+
+
+def test_a_picture_swiped_down_goes_out_or_back_to_rest(doc, tmp_path):
+    out = _node_json(tmp_path, "drop.mjs", "\n".join(_js_chunk(doc, h) for h in (
+        "function dropAt(", "function dropPut(", "function dropRest(", "function dropGo(")) + """
+let viewerDrop = null, still = false, closed = 0;
+const vars = {}, cls = new Set(), media = { style: {}, animate(f) { return { f, cancel() { this.off = true; } }; } };
+const view = { clientHeight: 800, style: { setProperty: (k, v) => { vars[k] = v; }, removeProperty: (k) => { delete vars[k]; } },
+               classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c) } };
+const $ = () => view, viewerMedia = () => media, PAGER_MS = 1;
+const window = { matchMedia: () => ({ matches: still }) }, hideImage = () => { closed++; dropRest(); };
+const now = () => [media.style.translate, media.style.scale, vars["--veil"] ?? null, cls.size, closed];
+const got = {};
+dropPut(10, 200); got.under = now();
+dropGo(false); got.from = viewerDrop.anim.f[0]; const a = viewerDrop.anim; a.onfinish(); got.rest = [...now(), a.off];
+dropPut(0, 200); dropGo(true); got.leaving = [viewerDrop.leaving, viewerDrop.y, closed]; viewerDrop.anim.onfinish(); got.out = now();
+// A second finger, or the cross on the way out.
+dropPut(0, 200); dropGo(true); hideImage(); got.cut = now();
+still = true; dropPut(0, 90); dropGo(false); got.still = now(); dropPut(0, 200); dropGo(true); got.stillOut = now();
+dropRest(); console.log(JSON.stringify(got));
+""")
+    clear = ["", "", None, 0]
+    assert out["under"][:2] == ["10px 200px", "0.9375"] and 0.6 < out["under"][2] < 0.7
+    assert out["from"] == {"translate": "10px 200px", "scale": "0.9375"}
+    assert out["rest"] == [*clear, 0, True]
+    assert out["leaving"] == [True, 800, 0] and out["out"] == [*clear, 1]
+    assert out["cut"] == [*clear, 2] and out["still"] == [*clear, 2] and out["stillOut"] == [*clear, 3]
 
 
 def test_a_double_tap_zooms_in_the_workspace_and_not_in_the_viewer(doc, tmp_path):
@@ -1993,8 +2024,8 @@ def test_a_swipe_on_the_sent_bar_or_its_sheet(doc, tmp_path):
 console.log(JSON.stringify({
   is: [sentPulls(true, 2, -6), sentPulls(true, 3, -9), sentPulls(true, 3, 9), sentPulls(true, 9, -3),
        sentPulls(false, 0, 9), sentPulls(false, 0, -9), sentPulls(false, -9, 4)],
-  far: [sentPulled(140, 0, 400), sentPulled(120, 0, 400), sentPulled(30, 0.6, 400), sentPulled(20, 0.6, 400),
-        sentPulled(200, -0.6, 400)] }));
+  far: [sentPulled(140, 0, 133), sentPulled(120, 0, 133), sentPulled(30, 0.6, 133), sentPulled(20, 0.6, 133),
+        sentPulled(200, -0.6, 133)] }));
 """)
     assert out == {"is": [None, True, False, False, True, False, False],
                    "far": [True, False, True, False, False]}

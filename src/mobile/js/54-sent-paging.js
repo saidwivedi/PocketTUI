@@ -12,7 +12,8 @@
 // the one on screen, `cur`, that one, and `side`, its two neighbours by
 // direction. Each has the element it is drawn by, and going on hands that over
 // to the viewer: nothing is fetched or decoded a second time. A file from
-// elsewhere has no pager and none of this.
+// elsewhere has no pager and none of this, but for the swipe down that closes
+// any picture or video, which is told from the others here.
 //
 // One file is loaded at a time: the one on screen, the next one the way the
 // last step went, the one on the other side. What a step leaves further behind
@@ -33,10 +34,10 @@ function sentPager(x) {
 // After the viewer has its elements ready for viewerPath and before it loads it.
 function pagerStart(p) {
   viewerPager = p;
-  const kind = viewerKind(viewerPath), x = p.items[p.at];
-  Object.assign(p, { side: {}, dir: 1, dx: 0, swiped: 0, anims: [], done: null, held: false, bin: [],
-                     cur: { path: viewerPath, media: $(kind === "video" ? "viewer-video" : "viewer-img") } });
-  if (kind === "image") pagerDress(p.cur.media, viewerPath, x.f.size);
+  const x = p.items[p.at];
+  Object.assign(p, { side: {}, dir: 1, dx: 0, anims: [], done: null, held: false, bin: [],
+                     cur: { path: viewerPath, media: viewerMedia() } });
+  if (viewerKind(viewerPath) === "image") pagerDress(p.cur.media, viewerPath, x.f.size);
   pagerLook(p);
   p.found = pagerCheck(p);
   pagerSync();
@@ -234,6 +235,7 @@ function pagerSettle(p) {
 async function pagerStep(dir) {
   const p = viewerPager;
   if (!p || p.items.length < 2) return;
+  dropRest();
   for (;;) {
     pagerSettle(p);
     if (p.side[dir]) break;
@@ -283,15 +285,63 @@ function pagerLand(p, dir) {
   pagerSync();
 }
 
+// ---- down and out --------------------------------------------------------------
+// The picture under the finger, a little smaller the further down it is, over a
+// ground that clears with it (--veil, styles.css). By translate and scale, which
+// leave `transform` to the zoom.
+
+let viewerDrop = null;     // where it is, while it is not at rest: {media, x, y, anim, leaving}
+let viewerSwipedAt = 0;    // the end of the last drag, whose click is not a tap
+
+function viewerMedia() { return $(viewerKind(viewerPath) === "video" ? "viewer-video" : "viewer-img"); }
+
+function dropAt(x, y) {
+  const k = Math.min(1, y / $("viewer").clientHeight);
+  return { translate: x + "px " + y + "px", scale: String(1 - 0.25 * k), veil: Math.max(0, 1 - 1.4 * k) };
+}
+
+function dropPut(x, y) {
+  const d = viewerDrop = viewerDrop || { media: viewerMedia() }, at = dropAt(x, y);
+  d.x = x;
+  d.y = y;
+  d.media.style.translate = at.translate;
+  d.media.style.scale = at.scale;
+  $("viewer").style.setProperty("--veil", at.veil);
+}
+
+function dropRest() {
+  const d = viewerDrop;
+  if (!d) return;
+  viewerDrop = null;
+  if (d.anim) d.anim.cancel();
+  d.media.style.translate = d.media.style.scale = "";
+  $("viewer").style.removeProperty("--veil");
+  $("viewer").classList.remove("settling");
+}
+
+// Let go: back to rest, or on down and out of the viewer.
+function dropGo(out) {
+  const d = viewerDrop, from = dropAt(d.x, d.y), done = out ? hideImage : dropRest;
+  d.leaving = out;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { done(); return; }
+  $("viewer").classList.add("settling");
+  dropPut(out ? d.x : 0, out ? $("viewer").clientHeight : 0);
+  const to = dropAt(d.x, d.y);
+  d.anim = d.media.animate([{ translate: from.translate, scale: from.scale },
+                            { translate: to.translate, scale: to.scale }],
+                           { duration: PAGER_MS, easing: out ? "ease-in" : "cubic-bezier(0.2, 0.7, 0.3, 1)" });
+  d.anim.onfinish = done;
+}
+
 // ---- the ways to ask for it ----------------------------------------------------
 
 // A click on the viewer that is the pager's. On a touch screen the outer thirds
 // page, while a picture is not zoomed in; the middle, and a mouse, keep what a
 // click has always done. A video keeps every tap on itself, for its controls.
 function pagerTapped(e) {
+  if (Date.now() - viewerSwipedAt < 350) return true;
   const p = viewerPager;
   if (!p) return false;
-  if (Date.now() - p.swiped < 350) return true;
   if (p.items.length < 2 || !touchOnly() || viewerZoom.zoomed() || e.target === $("viewer-video")) return false;
   const r = $("viewer").getBoundingClientRect(), third = (e.clientX - r.left) / r.width * 3;
   if (third >= 1 && third <= 2) return false;
@@ -299,10 +349,11 @@ function pagerTapped(e) {
   return true;
 }
 
-// What a touch that has just moved is: "back" from the screen's left edge, a
-// "page", or null, which leaves it to whatever else has it.
+// What a touch that has just moved is, for good: "back" from the screen's left
+// edge, a "page", "down", which closes, or null, which leaves it to whatever
+// else has it.
 function pagerDrag(g, dx, dy) {
-  if (Math.abs(dx) <= Math.abs(dy)) return null;
+  if (Math.abs(dx) <= Math.abs(dy)) return g.drops && dy > 0 ? "down" : null;
   if (g.edge) return dx > 0 ? "back" : null;
   return g.pages ? "page" : null;
 }
@@ -320,53 +371,61 @@ function pagerFar(dx, v, width) {
   // measures it.
   viewer.addEventListener("touchstart", (e) => {
     const p = viewerPager;
-    if (g && g.kind === "page") { pagerSettle(p); pagerPut(p, 0); p.swiped = Date.now(); }
+    if (g && g.kind === "page") { pagerSettle(p); pagerPut(p, 0); }
+    if (g && g.kind) viewerSwipedAt = Date.now();
     g = null;
+    if (viewerDrop && viewerDrop.leaving) return;
+    if (e.touches.length > 1) dropRest();
     if (p) { pagerEmpty(p); p.held = true; }
     // Fullscreen is the video's own.
-    if (!p || e.touches.length !== 1 || document.fullscreenElement || viewerZoom.zoomed()) return;
+    if (e.touches.length !== 1 || document.fullscreenElement || viewerZoom.zoomed()) return;
     if (e.target.closest("button")) return;
     const t = e.touches[0], r = viewer.getBoundingClientRect();
     // Both edges are the system's: back, and on Android that from either side.
-    const edge = t.clientX <= EDGE_ZONE;
-    const pages = p.items.length > 1 && t.clientX < window.innerWidth - EDGE_ZONE
-      && !(e.target === $("viewer-video")
-           && t.clientY > e.target.getBoundingClientRect().bottom - PAGER_CONTROLS);
-    if (edge || pages) {
-      g = { p, edge, pages, kind: "", x: t.clientX, y: t.clientY, dx: 0, v: 0, at: Date.now(), w: r.width };
+    const edge = !!p && t.clientX <= EDGE_ZONE;
+    const free = !(e.target === $("viewer-video")
+                   && t.clientY > e.target.getBoundingClientRect().bottom - PAGER_CONTROLS);
+    const pages = free && !!p && p.items.length > 1 && t.clientX < window.innerWidth - EDGE_ZONE;
+    // A document scrolls under the finger, and a model turns.
+    const drops = free && ["image", "video"].includes(viewerKind(viewerPath));
+    if (edge || pages || drops) {
+      g = { p, edge, pages, drops, kind: "", x: t.clientX, y: t.clientY, by: 0, v: 0, at: Date.now(),
+            w: r.width, h: r.height };
     }
   }, { passive: true, capture: true });
 
   viewer.addEventListener("touchmove", (e) => {
-    if (!g || g.p !== viewerPager) return;
+    if (!g || g.p !== viewerPager || !viewer.classList.contains("show")) return;
     const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
     if (!g.kind) {
       if (Math.hypot(dx, dy) < 8) return;
       g.kind = pagerDrag(g, dx, dy);
       if (!g.kind) { g = null; return; }
-      if (g.kind === "page") {
-        pagerSettle(g.p);
-      }
+      dropRest();
+      if (g.p && g.kind !== "back") pagerSettle(g.p);
     }
     // The system's own back swipe would leave as well (attachEdgeSwipe).
     if (e.cancelable) e.preventDefault();
-    const now = Date.now();
-    if (now > g.at) { g.v = (dx - g.dx) / (now - g.at); g.at = now; }
-    g.dx = dx;
-    if (g.kind === "page") pagerPut(g.p, g.p.items[g.p.at + (dx < 0 ? 1 : -1)] ? dx : dx * 0.3);
+    const now = Date.now(), by = g.kind === "down" ? Math.max(0, dy) : dx;
+    if (now > g.at) { g.v = (by - g.by) / (now - g.at); g.at = now; }
+    g.by = by;
+    if (g.kind === "down") dropPut(dx, by);
+    else if (g.kind === "page") pagerPut(g.p, g.p.items[g.p.at + (dx < 0 ? 1 : -1)] ? dx : dx * 0.3);
   }, { passive: false });
 
   const end = (e) => {
     const was = g;
     g = null;
     if (viewerPager && !e.touches.length) { viewerPager.held = false; pagerEmpty(viewerPager); }
-    if (!was || !was.kind || was.p !== viewerPager) return;
-    was.p.swiped = Date.now();
+    if (!was || !was.kind || was.p !== viewerPager || !viewer.classList.contains("show")) return;
+    viewerSwipedAt = Date.now();
     const kept = e.type === "touchend";
-    if (was.kind === "back") { if (kept && was.dx >= EDGE_TRIGGER) hideImage(); return; }
+    if (was.kind === "back") { if (kept && was.by >= EDGE_TRIGGER) hideImage(); return; }
     // A finger that stopped before it was lifted has no speed left.
     const v = Date.now() - was.at > 80 ? 0 : was.v;
-    if (kept && pagerFar(was.dx, v, was.w)) pagerStep(was.dx < 0 ? 1 : -1);
+    if (was.kind === "down") {
+      if (viewerDrop) dropGo(kept && sentPulled(was.by, v, was.h / 5));
+    } else if (kept && pagerFar(was.by, v, was.w)) pagerStep(was.by < 0 ? 1 : -1);
     else pagerGlide(was.p, 0, PAGER_MS, null);
   };
   viewer.addEventListener("touchend", end, { passive: true });

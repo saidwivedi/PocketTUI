@@ -854,6 +854,7 @@ async function fillViewer(path, kind) {
 function hideImage() {
   $("viewer").classList.remove("show");
   viewerPath = "";
+  dropRest();
   pagerStop();
   // Anything still on its way to the overlay is no longer wanted.
   viewerFill++;
