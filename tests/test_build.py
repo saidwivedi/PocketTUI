@@ -1854,64 +1854,88 @@ console.log(JSON.stringify(got));
 
 def test_the_viewer_pages_through_the_sent_pictures(doc, tmp_path):
     """In the bar's order, without what the viewer does not draw; one that is
-    gone is passed over, and the ends hold."""
+    gone is passed over, and the ends hold. One file loads at a time, the one on
+    screen first, and a step keeps what is whole and gives up what is not."""
     out = _node_json(tmp_path, "pager.mjs", "\n".join(_js_chunk(doc, h) for h in (
-        "function sentPager(", "function pagerLook(", "async function pagerFind(",
-        "async function pagerStep(")) + """
-const ids = ["b", "clip", "notes", "gone", "gone2", "a"], of = (id, g) => ({ id, f: { path: "/x/" + id } });
-const all = ids.map((id) => of(id)), sentId = (x) => x.id, sentList = () => [], sentStripFiles = () => all;
+        "function sentPager(", "function sentCopied(", "function pagerStart(",
+        "async function pagerCheck(", "function pagerLook(", "function pagerFill(",
+        "async function pagerLoad(", "function pagerReady(", "function pagerDropSide(",
+        "function pagerLand(", "async function pagerStep(")) + """
+const ids = ["b", "clip.mp4", "notes", "gone", "gone2", "a", "c"], of = (id) => ({ id, f: { path: "/x/" + id, size: 1 } });
+const all = ids.map(of), sentId = (x) => x.id, sentList = () => [], sentStripFiles = () => all;
 const sentKind = (p) => (/notes/.test(p) ? "text" : /model/.test(p) ? "mesh" : "media");
-const sentAt = new Map(), sentSync = () => { got.synced = (got.synced || 0) + 1; }, pagerSync = () => {}, pagerFill = () => {};
-const asked = [], sentWhere = async (files) => { asked.push(files.map((x) => x.id)); await null;
+const viewerKind = (p) => (/mp4/.test(p) ? "video" : "image");
+const sentAt = new Map(all.map((x) => [x.id, { path: x.f.path, state: "ok" }]));
+let asked = 0, sprung = 0, viewerPager = null, viewerPath = "", viewerFill = 0, held = null;
+const sentSync = () => {}, pagerSync = () => {}, pagerDress = () => {}, pagerUndress = () => {}, pagerAt = () => "";
+const hideImage = () => { viewerPager = null; }, told = [], sentGone = (x) => told.push(x.id);
+const sentWhere = async (files) => { asked++; await held;
   return files.map((x) => ({ path: "/copy/" + x.id, state: /gone/.test(x.id) ? "gone" : "ok" })); };
-let viewerPager = null, sprung = 0;
-const $ = () => ({ clientWidth: 400 }), PAGER_MS = 0;
+const node = (tagName) => ({ tagName, style: {}, removeAttribute(k) { delete this[k]; }, replaceWith(n) { nodes[this.id] = n; },
+                             remove() {}, pause() {}, decode: async () => {}, cloneNode() { return { ...node(tagName), id: this.id }; } });
+const el = (tag) => node(tag.toUpperCase()), nodes = { "viewer-img": node("IMG"), "viewer-video": node("VIDEO"), viewer: { clientWidth: 400 } };
+for (const id in nodes) nodes[id].id = id;
+const $ = (id) => nodes[id], PAGER_MS = 0, pagerBox = (p, dir, s) => { s.box = node("DIV"); };
+const pdfMint = async (h) => { h.url = h.path; return "ok"; };
+const dropped = [], pagerDrop = (p, s) => { s.gone = true; dropped.push(s.path); };
+const loads = [], fillViewer = (path) => { loads.push(path); };
+const showImage = (path, p) => { if (p !== viewerPager) { viewerPath = path; pagerStart(p); fillViewer(path); } };
 const pagerSettle = (p) => { const d = p.done; p.done = null; if (d) d(); };
 const pagerSpring = () => { sprung++; };
 const pagerGlide = (p, to, ms, done) => { p.done = done; };
-const seen = [], pagerLand = (p, dir) => { seen.push(p.side[dir].path); p.at += dir; p.side = {}; pagerLook(p); };
-const open = (x) => { viewerPager = Object.assign(sentPager(x), { side: {}, run: 0 }); pagerLook(viewerPager); return viewerPager; };
-const got = { names: sentPager(all[1]).items.map((x) => x.id), at: sentPager(all[1]).at,
-              model: sentPager(of("model")).items.length, other: sentPager(of("z")).items.map((x) => x.id) };
-const p = open(all[0]);
-// Asked for faster than anything is found.
-await Promise.all([pagerStep(1), pagerStep(1), pagerStep(1)]);
-await pagerStep(1); pagerSettle(p);
-Object.assign(got, { seen, left: p.items.map((x) => x.id), end: p.at, sprung, asked });
-await p.found; await pagerStep(-1); pagerSettle(p); got.back = seen.at(-1);
-const q = open(all[0]); viewerPager = null; await q.found; got.closed = Object.keys(q.side).length;
+const wait = () => new Promise((r) => setTimeout(r, 5));
+const open = (x) => { showImage("/copy/" + x.id, sentPager(x)); return viewerPager; };
+const begun = (p) => [1, -1].map((d) => p.side[d] && p.side[d].path + (p.side[d].begun ? " loading" : ""));
+const names = (p) => p.items.map((x) => x.id);
+const got = { names: names(sentPager(all[1])), at: sentPager(all[1]).at,
+              model: sentPager(of("model")).items.length, other: names(sentPager(of("z"))) };
+// Asked for before it is known where the files are.
+let p = open(all[0]);
+await Promise.all([pagerStep(1), pagerStep(1)]); pagerSettle(p); await wait();
+Object.assign(got, { left: names(p), after: viewerPath, asked, dropped: [...dropped], loads: [...loads], waiting: begun(p) });
+// The one on screen has come: the next begins, and only then the previous.
+pagerReady(p, p.cur); await wait(); got.first = begun(p);
+pagerReady(p, p.side[1]); await wait(); got.second = begun(p);
+const media = p.side[1].media; await pagerStep(1); pagerSettle(p);
+got.handed = nodes["viewer-img"] === media && media.id === "viewer-img" && loads.length === 3;
+got.kept = p.side[-1].path === "/copy/a" && p.side[-1].ready;
+await pagerStep(1); got.end = [viewerPath, sprung];
+p = open(all[5]); viewerPager = null; await wait(); got.closed = !p.checked;
+// Of what the server has a copy of, the neighbours are known at once.
+held = new Promise(() => {}); p = open(all[5]); got.known = begun(p);
+held = null; open(of("gone")); await wait(); got.told = told;
 console.log(JSON.stringify(got));
 """)
-    assert out["names"] == ["b", "clip", "gone", "gone2", "a"] and out["at"] == 1
+    assert out["names"] == ["b", "clip.mp4", "gone", "gone2", "a", "c"] and out["at"] == 1
     assert out["model"] == 1 and out["other"] == ["z"]
-    assert out["seen"][:2] == ["/copy/clip", "/copy/a"] and out["left"] == ["b", "clip", "a"]
-    assert out["end"] == 2 and out["sprung"] >= 1 and out["back"] == "/copy/clip"
-    assert out["asked"][0] == ["clip"] and all(len(a) <= 2 for a in out["asked"])
-    assert out["closed"] == 0
+    assert out["left"] == ["b", "clip.mp4", "a", "c"] and out["after"] == "/copy/a"
+    # Neither of the two skipped was whole: they, and what is behind them, go.
+    assert out["asked"] == 1 and set(out["dropped"]) == {"/copy/b", "/copy/clip.mp4"}
+    assert out["loads"] == ["/copy/b", "/copy/clip.mp4", "/copy/a"]
+    assert out["waiting"] == ["/copy/c", "/copy/clip.mp4"]
+    assert out["first"] == ["/copy/c loading", "/copy/clip.mp4"]
+    assert out["second"] == ["/copy/c loading", "/copy/clip.mp4 loading"]
+    assert out["handed"] and out["kept"] and out["end"] == ["/copy/c", 1]
+    assert out["closed"] and out["known"] == ["/copy/c", None]
+    assert out["told"] == ["gone"]
 
 
 def test_what_a_touch_on_a_sent_picture_does(doc, tmp_path):
     out = _node_json(tmp_path, "touch.mjs", "\n".join(_js_chunk(doc, h) for h in (
         "function pagerTapped(", "function pagerDrag(", "function pagerFar(")) + """
-const PAGER_TAP_MS = 60;
-let viewerPager = null, touch = true, zoomed = false, ended = 0, went = [];
+let viewerPager = null, touch = true, zoomed = false, went = [];
 const nodes = { viewer: { getBoundingClientRect: () => ({ left: 0, width: 390 }) }, "viewer-img": {}, "viewer-video": {} };
 const $ = (id) => nodes[id], touchOnly = () => touch, pagerStep = (d) => went.push(d);
-const viewerZoom = { zoomed: () => zoomed, endedAt: () => ended };
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const tap = async (x, on = "viewer", n = 3, swiped = 0) => {
-  viewerPager = { items: Array(n), swiped, tap: null }; went = [];
-  const took = pagerTapped({ clientX: x, target: nodes[on] }), at = went.length;
-  if (on === "viewer-img") await wait(PAGER_TAP_MS + 30);
-  return [took, at, went[0] || 0];
+const viewerZoom = { zoomed: () => zoomed };
+const tap = (x, on = "viewer", n = 3, swiped = 0) => {
+  viewerPager = { items: Array(n), swiped }; went = [];
+  return [pagerTapped({ clientX: x, target: nodes[on] }), ...went];
 };
-const got = { left: await tap(20), middle: await tap(195), right: await tap(380),
-              picture: await tap(380, "viewer-img"), video: await tap(380, "viewer-video"),
-              alone: await tap(380, "viewer", 1), swiped: await tap(195, "viewer", 3, Date.now()) };
-setTimeout(() => { ended = Date.now(); }, 20);
-got.double = await tap(380, "viewer-img"); ended = 0;
-zoomed = true; got.zoomed = await tap(380); zoomed = false;
-touch = false; got.mouse = await tap(380);
+const got = { left: tap(20), middle: tap(195), right: tap(380),
+              picture: tap(380, "viewer-img"), video: tap(380, "viewer-video"),
+              alone: tap(380, "viewer", 1), swiped: tap(195, "viewer", 3, Date.now()) };
+zoomed = true; got.zoomed = tap(380, "viewer-img"); zoomed = false;
+touch = false; got.mouse = tap(380);
 viewerPager = null; got.none = pagerTapped({ clientX: 380, target: nodes.viewer });
 const edge = { edge: true, pages: true }, mid = { edge: false, pages: true }, line = { edge: false, pages: false };
 got.drags = [pagerDrag(edge, 9, 2), pagerDrag(edge, -9, 2), pagerDrag(mid, 9, 2), pagerDrag(mid, 5, 9), pagerDrag(line, 9, 2)];
@@ -1919,13 +1943,39 @@ got.far = [pagerFar(-100, 0, 390), pagerFar(-60, 0, 390), pagerFar(-60, -0.6, 39
 console.log(JSON.stringify(got));
 """)
     assert out == {
-        "left": [True, 1, -1], "middle": [False, 0, 0], "right": [True, 1, 1],
-        # On the picture only once it cannot be a double tap any more.
-        "picture": [True, 0, 1], "double": [True, 0, 0],
-        "video": [False, 0, 0], "alone": [False, 0, 0], "swiped": [True, 0, 0],
-        "zoomed": [False, 0, 0], "mouse": [False, 0, 0], "none": False,
+        "left": [True, -1], "middle": [False], "right": [True, 1],
+        # At once: there is no double tap to wait for.
+        "picture": [True, 1],
+        "video": [False], "alone": [False], "swiped": [True],
+        "zoomed": [False], "mouse": [False], "none": False,
         "drags": ["back", None, "page", None, None],
         "far": [True, False, True, False, False]}
+
+
+def test_a_double_tap_zooms_in_the_workspace_and_not_in_the_viewer(doc, tmp_path):
+    """The mouse's double click does in both, but not the one a browser makes
+    up out of two taps."""
+    out = _node_json(tmp_path, "zoom.mjs", _js_chunk(doc, "function bindZoom(") + """
+const img = (...how) => {
+  const on = {}, i = { style: {}, offsetWidth: 300, offsetHeight: 200, on,
+                       addEventListener: (k, f) => { on[k] = f; }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 200 }) };
+  i.zoom = bindZoom(i, ...how); return i;
+};
+const at = (x) => ({ clientX: x, clientY: 90 });
+const tap = (i) => { i.on.touchstart({ touches: [at(200)] }); i.on.touchend({ touches: [], changedTouches: [at(200)] }); };
+const pinch = (i, from, to) => {
+  const two = (d) => ({ touches: [at(150 - d), at(150 + d)], preventDefault() {} });
+  i.on.touchstart(two(from)); i.on.touchmove(two(to)); i.on.touchend({ touches: [], changedTouches: [at(0), at(0)] }); };
+const got = {};
+for (const [name, how] of [["workspace", []], ["viewer", [false]]]) {
+  const i = img(...how), z = got[name] = [];
+  tap(i); tap(i); i.on.dblclick(at(200)); z.push(i.zoom.zoomed());
+  const j = img(...how); j.on.dblclick(at(200)); z.push(j.zoom.zoomed());
+  const k = img(...how); pinch(k, 50, 100); z.push(k.zoom.zoomed()); pinch(k, 100, 51); z.push(k.zoom.zoomed());
+}
+console.log(JSON.stringify(got));
+""")
+    assert out == {"workspace": [True, True, True, False], "viewer": [False, True, True, False]}
 
 
 def test_the_files_key_shows_what_it_does(doc, tmp_path):
@@ -1991,6 +2041,7 @@ const fetch = async (u, o) => {
 };
 currentSession = "a";
 const sentAt = new Map(), sentId = (x) => x.s.id + "/" + x.i, sentSync = () => {};
+const sentGone = (x) => toast(baseName(x.f.path) + " no longer exists");
 const x = { s: { id: "1" }, i: 0, f: { path: "/r/a.png" } }, got = [];
 states.push({ path: "/kept/a.png", state: "ok" }, { path: "/r/a.png", state: "gone" }, null,
             { path: "/kept/a.png", state: "ok" });

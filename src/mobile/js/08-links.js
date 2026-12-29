@@ -597,7 +597,7 @@ function dropMesh() {
 // the load it was attached for, and left behind it can read a clear as that
 // load failing — closing the overlay the next tap just opened.
 function dropSrc(el) {
-  el.onerror = null;
+  el.onerror = el.onload = el.onloadedmetadata = null;
   el.removeAttribute("src");
 }
 
@@ -806,7 +806,10 @@ async function fillViewer(path, kind) {
   }
   const fail = () => {
     // One of a set that will not load is no reason to put the others away.
-    if (viewerPager && viewerPager.items.length > 1) pagerShown(); else hideImage();
+    if (viewerPager && viewerPager.items.length > 1) {
+      viewerPager.cur.failed = true;
+      pagerFill(viewerPager);
+    } else hideImage();
     toast(kind === "video" ? "Couldn't load video"
           : kind === "pdf" ? "Couldn't load PDF" : "Couldn't load image");
   };
@@ -824,9 +827,8 @@ async function fillViewer(path, kind) {
     viewerPdf = got.h;
     return;
   }
-  // Loaded ahead, if it is one of a set.
-  const ahead = viewerPager && viewerPager.loads.get(path);
-  let url = ahead ? await ahead.got : "";
+  // One of a set may have its link already.
+  let url = viewerPager ? await pagerLink(viewerPager) : "";
   if (fill !== viewerFill) return;
   if (!url) try {
     const r = await fetch(apiURL("api/file_link?path=" + encodeURIComponent(path)),
@@ -842,7 +844,10 @@ async function fillViewer(path, kind) {
   if (fill !== viewerFill) return;
   const el = kind === "video" ? $("viewer-video") : $("viewer-img");
   el.onerror = fail;
-  if (viewerPager) el.addEventListener(kind === "video" ? "loadedmetadata" : "load", pagerShown, { once: true });
+  if (viewerPager) {
+    const p = viewerPager, s = p.cur;
+    el[kind === "video" ? "onloadedmetadata" : "onload"] = () => pagerReady(p, s);
+  }
   el.src = url;
 }
 

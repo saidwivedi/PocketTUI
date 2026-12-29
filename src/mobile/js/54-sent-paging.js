@@ -9,11 +9,16 @@
 // to where it was opened.
 //
 // viewerPager (08-links.js) is the set on show: the files, `at`, the place of
-// the one on screen, and `side`, by direction, what is known of its two
-// neighbours. Those are asked about as a tap asks (sentWhere), and loaded once
-// the one on screen is. A file from elsewhere has no pager and none of this.
+// the one on screen, `cur`, that one, and `side`, its two neighbours by
+// direction. Each has the element it is drawn by, and going on hands that over
+// to the viewer: nothing is fetched or decoded a second time. A file from
+// elsewhere has no pager and none of this.
+//
+// One file is loaded at a time: the one on screen, the next one the way the
+// last step went, the one on the other side. What a step leaves further behind
+// than that, or before it was whole, is given up. Until a picture is there its
+// thumbnail from the bar or the sheet stands in its place.
 const PAGER_MS = 220;
-const PAGER_TAP_MS = 300;     // bindZoom's double tap, which a tap on a picture waits out
 const PAGER_CONTROLS = 72;    // px along a video's bottom edge where its timeline is dragged
 
 // The set `x` is opened in. A model is turned by dragging, so it is alone.
@@ -25,11 +30,15 @@ function sentPager(x) {
   return { items, at };
 }
 
+// After the viewer has its elements ready for viewerPath and before it loads it.
 function pagerStart(p) {
   viewerPager = p;
-  Object.assign(p, { side: {}, loads: new Map(), run: 0, dx: 0, shown: false, swiped: 0,
-                     anims: [], done: null, cover: null, tap: null, found: null });
+  const kind = viewerKind(viewerPath), x = p.items[p.at];
+  Object.assign(p, { side: {}, dir: 1, dx: 0, swiped: 0, anims: [], done: null, held: false, bin: [],
+                     cur: { path: viewerPath, media: $(kind === "video" ? "viewer-video" : "viewer-img") } });
+  if (kind === "image") pagerDress(p.cur.media, viewerPath, x.f.size);
   pagerLook(p);
+  p.found = pagerCheck(p);
   pagerSync();
 }
 
@@ -37,15 +46,12 @@ function pagerStop() {
   const p = viewerPager;
   if (!p) return;
   viewerPager = null;
-  p.run++;
   p.done = null;
-  clearTimeout(p.tap);
   for (const a of p.anims) a.cancel();
   for (const dir of [1, -1]) pagerDropSide(p, dir);
-  pagerUncover(p);
-  for (const l of p.loads.values()) pagerUnload(l);
-  p.loads.clear();
-  pagerRest();
+  pagerEmpty(p);
+  pagerUndress(p.cur.media);
+  p.cur.media.style.translate = "";
   pagerSync();
 }
 
@@ -60,120 +66,130 @@ function pagerSync() {
 
 // ---- the neighbours ------------------------------------------------------------
 
+// All of the set asked about, once, behind the viewer. One that is gone leaves
+// it; if that is the one on screen, there is nothing to look at.
+async function pagerCheck(p) {
+  const asked = p.items.slice(), at = await sentWhere(asked, "media");
+  if (p !== viewerPager) return;
+  pagerSettle(p);
+  if (p !== viewerPager) return;
+  const cur = p.items[p.at], gone = new Set(asked.filter((x, n) => at[n].state === "gone"));
+  asked.forEach((x, n) => { if (gone.has(x) || !sentCopied(x)) sentAt.set(sentId(x), at[n]); });
+  if (gone.has(cur)) { hideImage(); sentGone(cur); return; }
+  for (const dir of [1, -1]) if (gone.has(p.items[p.at + dir])) pagerDropSide(p, dir);
+  p.items = p.items.filter((x) => !gone.has(x));
+  p.at = p.items.indexOf(cur);
+  p.checked = true;
+  if (gone.size) sentSync();
+  pagerSync();
+  pagerLook(p);
+}
+
+// The neighbours there are, each in a box beside the one on screen. Before the
+// check is back only those the server has a copy of, which does not change.
 function pagerLook(p) {
-  const run = ++p.run;
-  p.found = pagerFind(p, run).then(() => pagerFill(p));
-}
-
-// Where the file on each side is. One that is gone leaves the set, and the one
-// behind it is asked about.
-async function pagerFind(p, run) {
-  for (;;) {
-    const want = [1, -1].filter((dir) => !p.side[dir] && p.items[p.at + dir]);
-    if (!want.length) return;
-    const files = want.map((dir) => p.items[p.at + dir]);
-    const at = await sentWhere(files, "media");
-    if (p !== viewerPager || run !== p.run) return;
-    want.forEach((dir, n) => {
-      if (at[n].state !== "gone") { p.side[dir] = { path: at[n].path }; return; }
-      const i = p.items.indexOf(files[n]);
-      p.items.splice(i, 1);
-      if (i < p.at) p.at--;
-      sentAt.set(sentId(files[n]), at[n]);
-    });
-    if (at.some((a) => a.state === "gone")) { sentSync(); pagerSync(); }
-  }
-}
-
-// The one on screen has loaded: the picture that slid in may go from over it,
-// and its neighbours' turn has come.
-function pagerShown() {
-  const p = viewerPager;
-  if (!p) return;
-  p.shown = true;
-  const over = p.cover;
-  if (over) {
-    const off = () => { if (p.cover === over) pagerUncover(p); };
-    if (viewerKind(viewerPath) === "image") $("viewer-img").decode().then(off, off);
-    else off();
+  for (const dir of [1, -1]) {
+    const x = p.items[p.at + dir];
+    if (p.side[dir] || !x || !(p.checked || sentCopied(x))) continue;
+    const path = sentAt.get(sentId(x)).path, video = viewerKind(path) === "video";
+    const media = video ? el("video", { controls: "", playsinline: "", preload: "metadata" })
+                        : el("img", { alt: "" });
+    const side = p.side[dir] = { path, media, link: { path } };
+    if (!video) pagerDress(media, path, x.f.size);
+    // Asked for ahead of the file itself, which then waits for nothing else.
+    side.minted = pdfMint(side.link);
+    pagerBox(p, dir, side);
   }
   pagerFill(p);
 }
 
-function pagerFill(p) {
-  if (p !== viewerPager || !p.shown) return;
-  for (const dir of [1, -1]) {
-    const side = p.side[dir];
-    if (!side || side.asked) continue;
-    side.asked = true;
-    pagerLoad(p, side.path).then((url) => {
-      if (url && p === viewerPager && p.side[dir] === side) pagerMount(p, dir, side, url);
-    });
-  }
-}
-
-function pagerMount(p, dir, side, url) {
-  const video = viewerKind(side.path) === "video";
-  const media = video ? el("video", { playsinline: "", preload: "metadata" }) : el("img", { alt: "" });
-  media.muted = true;
-  media.addEventListener(video ? "loadedmetadata" : "load", () => { side.ready = true; }, { once: true });
-  media.src = url;
-  side.box = el("div", { class: "viewer-side" }, media);
+function pagerBox(p, dir, side) {
+  side.box = el("div", { class: "viewer-side" }, side.media);
   side.box.style.translate = pagerAt(dir, p.dx);
   $("viewer").insertBefore(side.box, $("viewer").firstChild);
 }
 
-// The file's address, once: a picture's bytes in memory, since a second <img>
-// would otherwise fetch them again (they are served no-store), and for a video
-// a signed link. "" when it could not be had, which leaves it to the viewer.
-function pagerLoad(p, path) {
-  let l = p.loads.get(path);
-  if (l) return l.got;
-  l = { ctrl: new AbortController(), url: "" };
-  p.loads.set(path, l);
-  l.got = (async () => {
-    try {
-      if (viewerKind(path) === "video") {
-        const h = { path };
-        if (await pdfMint(h) === "ok") l.url = h.url;
-      } else {
-        const r = await fetch(apiURL("api/file?path=" + encodeURIComponent(path)),
-                              { cache: "no-store", headers: authHeaders(), signal: l.ctrl.signal });
-        const b = r.ok ? await r.blob() : null;
-        if (b && !l.ctrl.signal.aborted) l.url = URL.createObjectURL(b);
-      }
-    } catch (e) {}
-    if (!l.url && p.loads.get(path) === l) p.loads.delete(path);
-    return l.url;
-  })();
-  return l.got;
-}
-
-function pagerUnload(l) {
-  l.ctrl.abort();
-  if (l.url.startsWith("blob:")) URL.revokeObjectURL(l.url);
-}
-
-// All but the one on screen and its neighbours let go of.
-function pagerTrim(p) {
-  const keep = [viewerPath, ...[1, -1].map((dir) => p.side[dir] && p.side[dir].path)];
-  for (const [path, l] of p.loads) {
-    if (!keep.includes(path)) { pagerUnload(l); p.loads.delete(path); }
+// The next file in turn, unless one is still on its way.
+function pagerFill(p) {
+  if (p !== viewerPager) return;
+  for (const s of [p.cur, p.side[p.dir], p.side[-p.dir]]) {
+    if (!s || s.ready || s.failed) continue;
+    if (s !== p.cur && !s.begun) pagerLoad(p, s);
+    return;
   }
 }
 
-function pagerDropBox(box) {
-  if (!box) return;
-  dropSrc(box.firstChild);
-  box.remove();
+async function pagerLoad(p, s) {
+  s.begun = true;
+  const ok = await s.minted === "ok";
+  if (s.gone) return;
+  const failed = () => {
+    s.failed = true;
+    // It has slid in since: the viewer's own way to load it says what is wrong.
+    if (s === p.cur) fillViewer(s.path, viewerKind(s.path)); else pagerFill(p);
+  };
+  if (!ok) { failed(); return; }
+  s.media.onerror = failed;
+  s.media[s.media.tagName === "VIDEO" ? "onloadedmetadata" : "onload"] = () => pagerReady(p, s);
+  s.media.src = s.link.url;
+}
+
+function pagerReady(p, s) {
+  s.ready = true;
+  // Decoded first, or the thumbnail would leave an empty frame behind it.
+  if (s.media.tagName !== "VIDEO") {
+    const undress = () => pagerUndress(s.media);
+    s.media.decode().then(undress, undress);
+  }
+  pagerFill(p);
+}
+
+// The link fillViewer is to use, when there is one already.
+async function pagerLink(p) {
+  return p.cur.minted && await p.cur.minted === "ok" ? p.cur.link.url : "";
+}
+
+// The thumbnail behind the picture until that has come: it shows wherever the
+// rows are not there yet. Without the picture's own size to go by, it takes the
+// place the picture will have only when that surely fills it, which so many
+// bytes do not fit into fewer pixels to do; else it waits for the first bytes,
+// which give the size.
+function pagerDress(img, path, bytes) {
+  const thumb = sentPics.get(path), view = $("viewer");
+  if (!thumb) return;
+  const w = thumb.naturalWidth, h = thumb.naturalHeight;
+  const c = el("canvas", { width: w, height: h });
+  c.getContext("2d").drawImage(thumb, 0, 0);
+  const url = c.toDataURL();
+  img.style.background = "url(" + url + ") center / contain no-repeat";
+  const k = Math.min(view.clientWidth / w, view.clientHeight / h);
+  if (bytes / (/\.jpe?g$/i.test(path) ? 2 : 4) < w * k * h * k) return;
+  img.classList.add("early");
+  img.src = url;
+}
+
+function pagerUndress(media) {
+  media.style.background = "";
+  media.classList.remove("early");
+}
+
+// Given up: a load that is not over ends here. While a finger is down its box
+// stays, unseen, since the finger may have landed on it and its moves would no
+// longer arrive.
+function pagerDrop(p, s) {
+  s.gone = true;
+  dropSrc(s.media);
+  if (!s.box) return;
+  if (!p.held) { s.box.remove(); return; }
+  s.box.style.visibility = "hidden";
+  p.bin.push(s.box);
+}
+function pagerEmpty(p) {
+  for (const box of p.bin.splice(0)) box.remove();
 }
 function pagerDropSide(p, dir) {
-  if (p.side[dir]) pagerDropBox(p.side[dir].box);
+  if (p.side[dir]) pagerDrop(p, p.side[dir]);
   p.side[dir] = null;
-}
-function pagerUncover(p) {
-  pagerDropBox(p.cover);
-  p.cover = null;
 }
 
 // ---- moving --------------------------------------------------------------------
@@ -183,16 +199,9 @@ function pagerAt(dir, dx) { return "calc(" + dir * 100 + "% + " + dx + "px)"; }
 
 // What moves together: the one on screen and the neighbours there are.
 function pagerParts(p) {
-  const main = $(viewerKind(viewerPath) === "video" ? "viewer-video" : "viewer-img");
-  const parts = [{ node: main, dir: 0 }];
-  for (const dir of [1, -1]) {
-    if (p.side[dir] && p.side[dir].box) parts.push({ node: p.side[dir].box, dir });
-  }
+  const parts = [{ node: p.cur.media, dir: 0 }];
+  for (const dir of [1, -1]) if (p.side[dir]) parts.push({ node: p.side[dir].box, dir });
   return parts;
-}
-
-function pagerRest() {
-  for (const id of ["viewer-img", "viewer-video"]) $(id).style.translate = "";
 }
 
 function pagerPut(p, dx) {
@@ -221,12 +230,10 @@ function pagerSettle(p) {
   if (done) done();
 }
 
-// To the next (1) or the previous (-1) from wherever the finger left it. Asked
-// for faster than the files are found, each waits for the one before it.
+// To the next (1) or the previous (-1) from wherever the finger left it.
 async function pagerStep(dir) {
   const p = viewerPager;
   if (!p || p.items.length < 2) return;
-  clearTimeout(p.tap);
   for (;;) {
     pagerSettle(p);
     if (p.side[dir]) break;
@@ -244,20 +251,34 @@ function pagerSpring(p, dir) {
 }
 
 function pagerLand(p, dir) {
-  const next = p.side[dir], left = viewerPath;
-  pagerUncover(p);
+  const next = p.side[dir], left = p.cur;
   pagerDropSide(p, -dir);
-  p.side = { [-dir]: { path: left } };
   p.at += dir;
+  p.dir = dir;
   p.dx = 0;
-  p.shown = false;
-  pagerRest();
-  // It stays over the viewer's own element until that has the picture too.
-  if (next.ready) { next.box.style.translate = ""; p.cover = next.box; }
-  else pagerDropBox(next.box);
+  p.cur = next;
+  p.side = {};
+  // An empty element takes the id of the one that leaves, for whatever the
+  // viewer shows next, and the one that came takes its own kind's.
+  const out = left.media, blank = out.cloneNode(false);
+  for (const at of ["src", "style", "class"]) blank.removeAttribute(at);
+  out.replaceWith(blank);
+  out.removeAttribute("id");
+  out.removeAttribute("style");
+  left.box = null;
+  pagerBox(p, -dir, left);
+  if (left.ready) {
+    if (out.tagName === "VIDEO") out.pause();
+    p.side[-dir] = left;
+  } else pagerDrop(p, left);
+  const id = next.media.tagName === "VIDEO" ? "viewer-video" : "viewer-img";
+  $(id).replaceWith(next.media);
+  next.media.id = id;
+  next.box.remove();
+  viewerFill++;          // a load for the one that left has nowhere to go
+  viewerPath = next.path;
   showImage(next.path, p);
-  if (left === next.path) pagerShown();   // sent again unchanged: nothing loads
-  pagerTrim(p);
+  if (!next.begun || next.failed) fillViewer(next.path, viewerKind(next.path));
   pagerLook(p);
   pagerSync();
 }
@@ -273,15 +294,8 @@ function pagerTapped(e) {
   if (Date.now() - p.swiped < 350) return true;
   if (p.items.length < 2 || !touchOnly() || viewerZoom.zoomed() || e.target === $("viewer-video")) return false;
   const r = $("viewer").getBoundingClientRect(), third = (e.clientX - r.left) / r.width * 3;
-  const dir = third < 1 ? -1 : third > 2 ? 1 : 0;
-  if (!dir) return false;
-  if (e.target !== $("viewer-img")) { pagerStep(dir); return true; }
-  // On the picture it may be the first half of a double tap.
-  const at = Date.now();
-  clearTimeout(p.tap);
-  p.tap = setTimeout(() => {
-    if (p === viewerPager && viewerZoom.endedAt() < at) pagerStep(dir);
-  }, PAGER_TAP_MS);
+  if (third >= 1 && third <= 2) return false;
+  pagerStep(third < 1 ? -1 : 1);
   return true;
 }
 
@@ -308,6 +322,7 @@ function pagerFar(dx, v, width) {
     const p = viewerPager;
     if (g && g.kind === "page") { pagerSettle(p); pagerPut(p, 0); p.swiped = Date.now(); }
     g = null;
+    if (p) { pagerEmpty(p); p.held = true; }
     // Fullscreen is the video's own.
     if (!p || e.touches.length !== 1 || document.fullscreenElement || viewerZoom.zoomed()) return;
     if (e.target.closest("button")) return;
@@ -330,9 +345,7 @@ function pagerFar(dx, v, width) {
       g.kind = pagerDrag(g, dx, dy);
       if (!g.kind) { g = null; return; }
       if (g.kind === "page") {
-        clearTimeout(g.p.tap);
         pagerSettle(g.p);
-        pagerUncover(g.p);
       }
     }
     // The system's own back swipe would leave as well (attachEdgeSwipe).
@@ -346,6 +359,7 @@ function pagerFar(dx, v, width) {
   const end = (e) => {
     const was = g;
     g = null;
+    if (viewerPager && !e.touches.length) { viewerPager.held = false; pagerEmpty(viewerPager); }
     if (!was || !was.kind || was.p !== viewerPager) return;
     was.p.swiped = Date.now();
     const kept = e.type === "touchend";

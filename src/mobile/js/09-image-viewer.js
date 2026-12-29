@@ -7,7 +7,7 @@
 // One call per <img>, the overlay's and each picture tab's of the workspace
 // (47-workspace.js), each with a zoom of its own. Answers reset(), back to the
 // fit size, zoomed(), and endedAt(), when its last gesture ended.
-function bindZoom(img) {
+function bindZoom(img, doubleTap = true) {
   const MIN_SCALE = 1, MAX_SCALE = 6, TAP_SCALE = 2.5;
   let zoomScale = 1, zoomX = 0, zoomY = 0;
   // A pinch, a pan or a double-tap can end with a click the browser synthesizes
@@ -121,7 +121,8 @@ function bindZoom(img) {
     }
   }, { passive: false });
 
-  // Fit <-> TAP_SCALE about the tapped point. This is the one transition worth
+  // Fit <-> TAP_SCALE about the point double tapped (`doubleTap`) or double
+  // clicked. This is the one transition worth
   // easing; every other change tracks a finger and must be immediate.
   function toggleZoom(cx, cy) {
     gestureEndedAt = Date.now();
@@ -138,7 +139,7 @@ function bindZoom(img) {
     if (start && start.kind === "pan" && !moved && e.changedTouches.length === 1) {
       const t = e.changedTouches[0];
       const now = Date.now();
-      if (now - lastTapAt < 300 && Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY) < 40) {
+      if (doubleTap && now - lastTapAt < 300 && Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY) < 40) {
         lastTapAt = 0;
         toggleZoom(t.clientX, t.clientY);
       } else {
@@ -160,11 +161,12 @@ function bindZoom(img) {
   img.addEventListener("touchcancel", () => { start = null; }, { passive: true });
 
   // Desktop equivalent of the double-tap. A touch double-tap also synthesizes a
-  // dblclick, which would undo the toggle the touch handler just did, so only
-  // act on a genuine mouse one (a synthesized dblclick lands within the
-  // suppression window the touch toggle stamped).
+  // dblclick, which would undo the toggle the touch handler just did or do what
+  // it is not to, so only act on a genuine mouse one (a synthesized dblclick
+  // lands within the suppression window the touch toggle or the tap stamped).
   img.addEventListener("dblclick", (e) => {
     if (Date.now() - gestureEndedAt < 350) return;
+    if (!doubleTap && Date.now() - lastTapAt < 350) return;
     toggleZoom(e.clientX, e.clientY);
   });
 
@@ -174,11 +176,20 @@ function bindZoom(img) {
       img.style.transition = "";
       img.style.transform = "";
     },
-    zoomed: () => zoomScale > MIN_SCALE,
+    // A pinch out that ends just short of the fit counts as there.
+    zoomed: () => zoomScale > 1.05,
     endedAt: () => gestureEndedAt,
   };
 }
-const viewerZoom = bindZoom($("viewer-img"));
+// The viewer's: a double tap is two taps there, which page (54-sent-paging.js),
+// and that paging also brings the element along, so each is bound as it comes.
+const viewerZoom = (() => {
+  const now = () => {
+    const img = $("viewer-img");
+    return img.zoom || (img.zoom = bindZoom(img, false));
+  };
+  return { reset: () => now().reset(), zoomed: () => now().zoomed(), endedAt: () => now().endedAt() };
+})();
 
 // A hardware keyboard's Escape puts the overlay away, and it does it by calling
 // hideImage() — which is the close button's own handler, not a second teardown

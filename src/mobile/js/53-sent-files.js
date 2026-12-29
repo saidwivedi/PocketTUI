@@ -131,14 +131,27 @@ async function sentReady(x, kind, quiet) {
   const [at] = await sentWhere([x], kind);
   if (key !== sentKey || name !== currentSession) return "";
   if (at.state !== "gone") return at.path;
-  if (!quiet) toast(baseName(x.f.path) + " no longer exists");
   sentAt.set(sentId(x), at);
-  sentSync();
+  if (quiet) sentSync(); else sentGone(x);
   return "";
 }
 
+function sentGone(x) {
+  toast(baseName(x.f.path) + " no longer exists");
+  sentSync();
+}
+
+// Whether the server is known to have a copy of it, which stays what was sent.
+function sentCopied(x) {
+  const at = sentAt.get(sentId(x));
+  return !!at && at.state !== "gone" && at.path !== x.f.path;
+}
+
 async function sentOpen(x) {
-  const kind = sentKind(x.f.path), path = await sentReady(x, kind);
+  const kind = sentKind(x.f.path);
+  // A copy in the viewer is asked about while it loads (pagerCheck).
+  const path = kind === "media" && sentCopied(x) && !filesTabPane() ? sentAt.get(sentId(x)).path
+                                                                   : await sentReady(x, kind);
   if (!path) return;
   const at = filesTabPane();
   // The viewer comes up over the sheet and leaves it there; a screen or a pane
@@ -278,6 +291,7 @@ function sentFill(files) {
     if (sentThumbs) sentThumbs.stop();
     sentThumbs = sentLazy(strip);
     sentTiles.clear();
+    sentPics.clear();
     strip.textContent = "";
     sentTilesOf = sentKey;
   }
@@ -360,6 +374,10 @@ function sentLazy(root) {
   };
 }
 
+// The thumbnails there are, by the path each is of: the viewer shows one until
+// the picture itself has come (pagerDress, 54-sent-paging.js).
+const sentPics = new Map();
+
 // The explorer's tile square (entryRow, 28-file-explorer.js): the type's icon
 // and extension until the picture is there, and for good ("no-thumb") when there
 // is none to be had.
@@ -383,6 +401,7 @@ async function sentThumb(slot, path, signal) {
     await img.decode().finally(() => URL.revokeObjectURL(url));
     slot.classList.add("has-thumb");
     slot.replaceChildren(img);
+    sentPics.set(path, img);
     if (fileKind(baseName(path)) === "video") slot.appendChild(el("span", { class: "file-play" }, svgIcon("i-play")));
   } catch (e) { slot.classList.add("no-thumb"); }
 }
