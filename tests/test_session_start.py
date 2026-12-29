@@ -10,6 +10,7 @@ ever starts, and HOME and the recent-folders file live in a temp dir.
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -48,6 +49,7 @@ def home(tmp_path, monkeypatch):
 def isolated_tmux(monkeypatch):
     monkeypatch.setattr(A, "TMUX_BIN", list(TMUX_TEST_BIN))
     monkeypatch.setattr(A, "AUTH_TOKEN", None)
+    monkeypatch.setattr(A, "RATE", A.RateLimiter())
     # The server this test starts takes its default-shell from here: plain sh,
     # with no rc file of the developer's to find a real agent on PATH.
     monkeypatch.setenv("SHELL", "/bin/sh")
@@ -273,6 +275,80 @@ def test_slow_probe_does_not_hold_the_route(monkeypatch):
     release.set()
     worker.join(5)
     assert A.agent_availability(wait=0.3) == {"claude": False, "codex": False, "gemini": False}
+
+
+# Claude Code's horizontal scrolling, switched off by an environment variable.
+# Checked by asking the shell in the pane, since what tmux's show-environment
+# says is not what an already running pane was started with.
+HSCROLL = "CLAUDE_CODE_HORIZONTAL_SCROLL"
+
+
+@pytest.fixture
+def no_hscroll(monkeypatch):
+    # The variable may well be set where the suite runs, inside Claude Code.
+    monkeypatch.delenv(HSCROLL, raising=False)
+
+
+def user_starts_server():
+    """A server started by the user's own tmux, not through A.tmux()."""
+    subprocess.run([*TMUX_TEST_BIN, "new-session", "-d", "-s", "mine"],
+                   check=True, capture_output=True, timeout=10)
+
+
+def pane_hscroll(name):
+    A.tmux("send-keys", "-t", f"={name}:", "-l", "--",
+           f'echo "hscroll=<${{{HSCROLL}-unset}}>"')
+    A.tmux("send-keys", "-t", f"={name}:", "Enter")
+    found = None
+    deadline = time.monotonic() + 10
+    while found is None and time.monotonic() < deadline:
+        time.sleep(0.1)
+        found = re.search(r"hscroll=<(\w*)>",
+                          A.tmux("capture-pane", "-p", "-J", "-t", f"={name}:")[1])
+    return found and found.group(1)
+
+
+def test_hscroll_off_in_first_pane_of_a_fresh_server(client, home, no_hscroll):
+    assert client.post("/api/session", json={"name": "web"}).status_code == 200
+    assert pane_hscroll("web") == "0"
+
+
+def test_hscroll_backend_env_value_kept_on_a_fresh_server(client, home, monkeypatch):
+    monkeypatch.setenv(HSCROLL, "1")
+    assert client.post("/api/session", json={"name": "web"}).status_code == 200
+    assert pane_hscroll("web") == "1"
+
+
+def test_hscroll_off_in_panes_the_user_opens(home, no_hscroll):
+    user_starts_server()
+    assert pane_hscroll("mine") == "unset"
+    A.set_claude_hscroll()
+    subprocess.run([*TMUX_TEST_BIN, "new-session", "-d", "-s", "later"],
+                   check=True, capture_output=True, timeout=10)
+    assert pane_hscroll("later") == "0"
+
+
+def test_hscroll_off_in_first_session_made_on_the_users_server(client, home, no_hscroll):
+    user_starts_server()
+    assert client.post("/api/session", json={"name": "web"}).status_code == 200
+    assert pane_hscroll("web") == "0"
+
+
+@pytest.mark.parametrize("choice,pane", [
+    ((HSCROLL, "1"), "1"), ((HSCROLL, ""), ""),
+    (("-r", HSCROLL), "unset")])
+def test_hscroll_choice_in_tmux_is_left_alone(client, home, no_hscroll, choice, pane):
+    user_starts_server()
+    assert A.tmux("set-environment", "-g", *choice)[0] == 0
+    before = A.tmux("show-environment", "-g", HSCROLL)
+    assert client.post("/api/session", json={"name": "web"}).status_code == 200
+    assert A.tmux("show-environment", "-g", HSCROLL) == before
+    assert pane_hscroll("web") == pane
+
+
+def test_hscroll_without_a_server_does_nothing(no_hscroll):
+    A.set_claude_hscroll()
+    assert A.tmux("list-sessions")[0] != 0      # and none was started
 
 
 def test_recent_dedupes_drops_gone_and_caps(home, monkeypatch):

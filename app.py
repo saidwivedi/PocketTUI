@@ -591,6 +591,11 @@ async def private_network(request: Request, call_next):
 # user's real sessions.
 TMUX_BIN: list[str] = ["tmux"]
 
+# Claude Code 2.1.354 and later, in fullscreen mode, cuts a wide table off at
+# the pane edge and expects a horizontal wheel to reach the rest. The phone
+# sends only vertical wheel reports, so ask for the old wrapping instead.
+CLAUDE_HSCROLL = "CLAUDE_CODE_HORIZONTAL_SCROLL"
+
 
 # The stderr of this thread's last tmux() call, errno-style, so the few callers
 # that show tmux's own complaint can read it without every caller (and every
@@ -602,8 +607,12 @@ def tmux(*args: str) -> tuple[int, str]:
     """Run a tmux command, returning (returncode, stdout). Never raises."""
     _TMUX_ERR.text = ""
     try:
+        # A tmux server takes its global environment from the client that starts
+        # it, and spawns its first pane before set_claude_hscroll could reach
+        # it. os.environ comes last, so a value the user set there wins.
         p = subprocess.run(
-            [*TMUX_BIN, *args], capture_output=True, text=True, timeout=5
+            [*TMUX_BIN, *args], capture_output=True, text=True, timeout=5,
+            env={CLAUDE_HSCROLL: "0", **os.environ},
         )
         _TMUX_ERR.text = p.stderr
         return p.returncode, p.stdout
@@ -851,6 +860,27 @@ def install_title_hook() -> None:
         # the first session this app creates installs the hook itself.
         log("no tmux pane-title hook: set-hook was refused (no server yet, or "
             "a tmux older than 3.0)")
+
+
+def set_claude_hscroll() -> None:
+    """Have new panes start with Claude Code's horizontal scrolling off.
+
+    Set in the tmux server's global environment, so it also reaches the panes
+    the user opens in tmux directly. A value already there is the user's and
+    stays, and so does a removal mark (`set-environment -r`), which
+    show-environment prints as `-NAME` and also answers with success.
+
+    Called at startup and before each new-session: before, because a server
+    the user started after this app did does not have the variable yet, and the
+    pane new-session makes would miss it. With no server running both commands
+    fail and tmux() supplies the default to the server it starts. Not done
+    with new-session -e, which tmux before 3.2 does not have.
+    """
+    if tmux("show-environment", "-g", CLAUDE_HSCROLL)[0] == 0:
+        return
+    if tmux("set-environment", "-g", CLAUDE_HSCROLL, "0")[0] == 0:
+        log(f"tmux global environment: {CLAUDE_HSCROLL}=0, so Claude Code "
+            "wraps wide tables")
 
 
 def ssh_title_path(title: str) -> str:
@@ -3319,6 +3349,7 @@ def api_new_session(request: Request, body: dict = Body(...)) -> Response:
     # Only a JSON true skips the agent's permission prompts.
     command = agent_command(agent, body.get("skip") is True, start_dir) if agent else ""
 
+    set_claude_hscroll()
     # Terminal multiplexers that wrap the shell (cmux) export a ZDOTDIR pointing
     # at a per-attach relay dir, and it sticks in the tmux server environment
     # long after that dir is gone. New sessions inherit it, zsh looks for .zshrc
@@ -3681,6 +3712,7 @@ def api_update() -> Response:
                f'if [ "$ec" -eq 0 ]; then sleep {UPDATE_LINGER_OK}; '
                f'else sleep {UPDATE_LINGER_FAILED}; fi')
 
+    set_claude_hscroll()
     rc, _ = tmux("new-session", "-d", "-s", UPDATE_SESSION,
                  "-c", os.path.expanduser("~"), command)
     if rc != 0:
@@ -13631,6 +13663,7 @@ def api_restore(request: Request, body: dict = Body(...)) -> Response:
         printed = restore_print_file(name)
         start = (("--", "/bin/sh", "-c", RESTORE_PRINT_SH, "sh", str(printed),
                   restore_default_shell()) if printed else ())
+        set_claude_hscroll()
         # The same ZDOTDIR pin as api_new_session, for the same reason, and
         # skipped on tmux before 3.2 the same way.
         rc, _ = tmux("new-session", "-d", *tmux_zdotdir_env(home),
@@ -14255,6 +14288,7 @@ def main() -> None:
             f"{', '.join(swept)}")
 
     install_title_hook()
+    set_claude_hscroll()
 
     # The browse loop guard's one input: a target on this port that resolves
     # to this machine is us, and proxying ourselves through ourselves hangs.
