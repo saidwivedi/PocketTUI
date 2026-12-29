@@ -81,7 +81,7 @@ const KEYS = [
 let filesKeyAsking = false;
 function dressFilesKey(b) {
   b.replaceChildren(svgIcon(filesKeyAsking ? "i-image" : "i-folder"));
-  b.setAttribute("aria-label", filesKeyAsking ? "Files: sent by Claude, or the file browser"
+  b.setAttribute("aria-label", filesKeyAsking ? "Files: media by agents, or the file browser"
                                               : "Browse files in the session's folder");
   if (filesKeyAsking) b.setAttribute("aria-expanded", "false");
   else b.removeAttribute("aria-expanded");

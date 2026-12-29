@@ -7,7 +7,7 @@
 // frames (sent_loop, app.py): all of the session's on every attach, then each
 // as it is made. What came since the user's last message is one group, which
 // the server names on every send. They are all in a bar between the terminal
-// and the composer, which each send and the "Sent by Claude" sheet's minimize
+// and the composer, which each send and the "Media by agents" sheet's minimize
 // key bring up and the cross puts away; where the explorer is docked beside the
 // terminal, a tab there takes a new file first. They are in that sheet too, and
 // are what a tap on a card is matched against (sentLinksOn, 08-links.js). The
@@ -440,8 +440,8 @@ const SENT_HINT_KEY = "pockettui_sent_hint_seen";
       if (localStorage.getItem(SENT_HINT_KEY)) return;
       localStorage.setItem(SENT_HINT_KEY, "1");
     } catch (e) { return; }
-    toast(pillQuery.matches ? "Still in Sent by Claude, in the explorer's menu"
-                            : "Still in Sent by Claude, under the picture key", 4000);
+    toast(pillQuery.matches ? "Still in Media by agents, in the explorer's menu"
+                            : "Still in Media by agents, under the picture key", 4000);
   });
 })();
 
@@ -560,7 +560,7 @@ function syncFilesKeyOn() {
 function sentPopFill() {
   const n = sentFiles(sentList()).length, btn = $("btn-pop-sent");
   btn.setAttribute("aria-disabled", String(!n));
-  btn.querySelector(".pop-label").textContent = n ? "Sent by Claude" : "Nothing sent yet";
+  btn.querySelector(".pop-label").textContent = n ? "Media by agents" : "Nothing sent yet";
   btn.querySelector(".pop-count").textContent = n || "";
 }
 

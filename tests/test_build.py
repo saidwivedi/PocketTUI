@@ -1995,7 +1995,7 @@ const openFilesAtCwd = () => { did = "explorer"; }, sentPopShow = () => { did = 
 const sentPopOn = () => false, sentSheetOn = () => false, sentPopFill = () => {}, sentPlace = () => {};
 dressFilesKey(key);
 const got = [];
-const now = () => { syncFilesKey(); filesKeyPressed(); got.push([icon, did, /Claude/.test(key["aria-label"]), key["aria-expanded"] || ""]); };
+const now = () => { syncFilesKey(); filesKeyPressed(); got.push([icon, did, /agents/.test(key["aria-label"]), key["aria-expanded"] || ""]); };
 now(); caps = { sent_files: true }; now(); pillQuery.matches = true; now(); pillQuery.matches = false; now();
 demoMode = true; now(); demoMode = false; caps = {}; now();
 console.log(JSON.stringify(got));
