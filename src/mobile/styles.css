@@ -1612,49 +1612,32 @@ html.term-open, body.term-open {
 #sent-get svg { width: 19px; height: 19px; }
 #sent-dismiss svg { width: 17px; height: 17px; }
 
-/* The folder key's pop-up: the app's dropdown, with two keys side by side. */
+/* The folder key's pop-up: a row the key bar has grown, in its own classes but
+   over the terminal, so that nothing is resized. It covers the bar's hairline
+   and, 52px high, the message box's line exactly: any less leaves a sliver of
+   it, and a second hairline, above. A key and its padding are 44px or more. */
 #files-pop-scrim { display: none; position: fixed; inset: 0; z-index: 30; }
 #files-pop-scrim.show { display: block; }
 #files-pop {
   display: none;
   position: absolute;
-  grid-template-columns: 1fr 1fr;
-  width: 264px;
+  padding-top: 8px; padding-bottom: 1px;
   overflow: hidden;
-  background: var(--card);
-  border: 1px solid var(--hair-strong);
-  border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(20, 16, 10, 0.28);
   z-index: 31;
 }
-#files-pop.show { display: grid; }
-#files-pop button {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-  min-height: 68px;
-  padding: 10px 4px;
-  border: none;
-  background: transparent;
-  color: var(--secondary);
-  font-family: var(--sans); font-size: 13px; font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  -webkit-user-select: none; user-select: none;
+#files-pop.show { display: flex; animation: pop-in 0.22s ease-out; }
+@keyframes pop-in {
+  from { transform: translateY(100%); clip-path: inset(0 0 100% 0); }
+  to { transform: none; clip-path: inset(0); }
 }
-#files-pop button + button { border-left: 1px solid var(--hair); }
-#files-pop button:active { background: var(--umber-tint); }
-#files-pop button[aria-disabled="true"] { opacity: 0.45; background: transparent; cursor: default; }
-.pop-ic { position: relative; display: block; }
-.pop-ic svg { display: block; width: 22px; height: 22px; }
-.pop-count {
-  position: absolute; left: 14px; top: -6px;
-  min-width: 17px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--umber); color: var(--card);
-  font-size: 10.5px; font-weight: 600; line-height: 17px;
-  text-align: center;
-  box-shadow: 0 0 0 1.5px var(--card);
+@media (prefers-reduced-motion: reduce) {
+  #files-pop.show { animation: none; }
 }
+#files-pop button { position: relative; gap: 7px; min-height: 42px; white-space: nowrap; }
+#files-pop button::after { content: ""; position: absolute; inset: -9px -1px -2px; }
+#files-pop button[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+#files-pop button[aria-disabled="true"]:active { transform: none; background: var(--card-2); }
+.pop-count { margin-left: 0.6em; color: var(--tertiary); }
 .pop-count:empty { display: none; }
 #sent-bar button:active { opacity: 0.6; }
 
@@ -1968,9 +1951,9 @@ html.term-open, body.term-open {
 /* The add-row + once the rows are at their cap. */
 .keybar .k-row.off { opacity: 0.4; }
 .keybar .k-row.off:active { transform: none; background: var(--card-2); }
-/* The bolt while its row is open: pressed, in the accent, but not the solid
-   fill an armed modifier wears. */
-.keybar button.k-custom.on {
+/* The bolt, or the folder key, while its row is open: pressed, in the accent,
+   but not the solid fill an armed modifier wears. */
+.keybar button:is(.k-custom, .k-files).on {
   background: var(--umber-soft);
   border-color: var(--umber);
   color: var(--umber);

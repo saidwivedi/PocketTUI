@@ -673,13 +673,13 @@
   <!-- What the docked bar's folder key drops: which files are meant
        (53-sent-files.js). -->
   <div id="files-pop-scrim"></div>
-  <div id="files-pop" role="menu" aria-label="Files">
-    <button type="button" role="menuitem" id="btn-pop-sent">
-      <span class="pop-ic"><svg aria-hidden="true"><use href="#i-image"/></svg><span class="pop-count"></span></span>
-      <span class="pop-label"></span>
+  <div class="keybar" id="files-pop" role="menu" aria-label="Files">
+    <button type="button" role="menuitem" class="glyph-key" id="btn-pop-sent">
+      <svg aria-hidden="true"><use href="#i-image"/></svg>
+      <span><span class="pop-label"></span><span class="pop-count"></span></span>
     </button>
-    <button type="button" role="menuitem" id="btn-pop-files">
-      <span class="pop-ic"><svg aria-hidden="true"><use href="#i-folder"/></svg></span>
+    <button type="button" role="menuitem" class="glyph-key" id="btn-pop-files">
+      <svg aria-hidden="true"><use href="#i-folder"/></svg>
       <span class="pop-label">File browser</span>
     </button>
   </div>

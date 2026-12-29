@@ -469,7 +469,10 @@ function filesKeyPressed() {
 function sentPopShow(on) {
   $("files-pop").classList.toggle("show", on);
   $("files-pop-scrim").classList.toggle("show", on);
-  for (const k of $("keybar").querySelectorAll(".k-files")) k.setAttribute("aria-expanded", String(on));
+  for (const k of $("keybar").querySelectorAll(".k-files")) {
+    k.classList.toggle("on", on);
+    k.setAttribute("aria-expanded", String(on));
+  }
 }
 
 function sentPopFill() {
@@ -482,19 +485,16 @@ function sentPopFill() {
 // Both stand on the docked key bar's top edge, measured each time, so a
 // keyboard under the bar is already counted: the sheet the screen's width and
 // three quarters of the room there is (the wide layout's is a dialog, which
-// takes neither), and the pop-up centred on its key as far as the screen's
-// edges let it.
+// takes neither), and the pop-up the bar's own, over its hairline.
 function sentPlace() {
   const scr = $("screen-term").getBoundingClientRect(), bar = $("keybar").getBoundingClientRect();
   if (!scr.height) return;
   $("sheet-sent").style.setProperty("--bar-top", bar.top + "px");
   $("sheet-sent").style.setProperty("--sent-max", Math.round((bar.top - scr.top) * 0.75) + "px");
-  const pop = $("files-pop"), key = $("keybar").querySelector(".k-files");
-  if (!sentPopOn() || !key) return;
-  const k = key.getBoundingClientRect(), w = pop.offsetWidth;
-  const left = k.left + k.width / 2 - w / 2 - scr.left;
-  pop.style.left = Math.max(8, Math.min(left, scr.width - w - 8)) + "px";
-  pop.style.bottom = (scr.bottom - bar.top + 6) + "px";
+  const pop = $("files-pop");
+  pop.style.left = (bar.left - scr.left) + "px";
+  pop.style.width = bar.width + "px";
+  pop.style.bottom = (scr.bottom - bar.top - 1) + "px";
 }
 
 (function bindSentPop() {
