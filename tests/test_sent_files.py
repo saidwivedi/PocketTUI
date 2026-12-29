@@ -65,7 +65,7 @@ def test_a_send_is_read_with_its_caption_and_every_file(log_, monkeypatch):
     add(log_, send("t1", CWD + "/out/a.png", "/home/user/b.zip", "/data/c.pdf"))
     A.sent_read(log_)
     assert list(log_.sends.values()) == [{
-        "id": "t1", "group": "log", "ts": A._restore_iso_utc("2026-12-28T10:00:01.000Z"),
+        "id": "t1", "agent": "claude", "group": "log", "ts": A._restore_iso_utc("2026-12-28T10:00:01.000Z"),
         "caption": "A plot", "files": [
             {"path": CWD + "/out/a.png", "size": 2048, "sha": "", "also": ["out/a.png"]},
             {"path": "/home/user/b.zip", "size": 2048, "sha": "", "also": ["~/b.zip"]},

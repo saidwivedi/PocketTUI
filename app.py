@@ -52,6 +52,7 @@ import tempfile
 import termios
 import threading
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 import wave
@@ -13289,9 +13290,10 @@ def restore_session_id(agent: str, pid: int, home: Path | None = None,
     return ""
 
 
-def restore_agent_under(pane_pid: str, tree: dict) -> tuple[str, int, int] | None:
+def restore_agent_under(pane_pid: str, tree: dict,
+                        names=RESTORE_RESUME) -> tuple[str, int, int] | None:
     """The agent running under a pane's shell, as (name, pid, parent pid): the
-    nearest descendant named in RESTORE_RESUME, or None."""
+    nearest descendant with one of `names`, or None."""
     if not pane_pid.isdigit():
         return None
     queue = [int(pane_pid)]
@@ -13302,7 +13304,7 @@ def restore_agent_under(pane_pid: str, tree: dict) -> tuple[str, int, int] | Non
             if child in seen:
                 continue
             seen.add(child)
-            if name in RESTORE_RESUME:
+            if name in names:
                 return name, child, pid
             queue.append(child)
     return None
@@ -13782,6 +13784,12 @@ def restore_count() -> int:
 # panes are followed, and every send found goes to that client as a "sent"
 # control frame. The log is only ever read forward: once from its start, which
 # is what finds the cards further up the scrollback, then its appended lines.
+#
+# Codex has no such tool, but it makes pictures with one of its own and writes in
+# the same kind of log where the file is. Those come as sends of one file each. SENT_AGENTS, below, has for
+# each agent how to tell which conversation a pane is in and what a send looks
+# like in its log. All of these files are the agents' own: they are only read,
+# and whatever is not as expected there counts as nothing sent.
 
 SENT_POLL_S = 1.5
 
@@ -13803,20 +13811,41 @@ class SentLog:
     path: Path | None = None
     ino: int = 0
     offset: int = 0
+    # How far a line still being written at `offset` has been looked through.
+    seen: int = 0
     # The user's last message before `offset`, by its record's id.
     turn: str = ""
     calls: set = dataclasses.field(default_factory=set)
     sends: dict = dataclasses.field(default_factory=dict)
+    # Codex: the folder it works in.
+    cwd: str = ""
 
 
 @dataclasses.dataclass
 class SentPane:
-    """One pane: the Claude Code process in it and the conversations it has
-    been in while we watched (/clear starts another under the same process)."""
+    """One pane: the agent process in it and the conversations it has been in
+    while we watched (/clear starts another under the same process)."""
 
     agent: int = 0
+    source: "SentAgent | None" = None
     looked: float = float("-inf")
-    logs: list = dataclasses.field(default_factory=list)
+    # Each with its agent and what it had sent when the pane was last in it.
+    logs: dict = dataclasses.field(default_factory=dict)
+    # The conversation it is in now, and the one it was in a poll ago.
+    sid: str = ""
+    was: str = ""
+    # tmux's folder and title for it.
+    cwd: str = ""
+    title: str = ""
+    # What SentAgent.conversation goes by.
+    key: str = ""
+    asked: float = float("-inf")
+    maybe: str = ""
+    since: float = 0.0
+    sure: str = ""
+    # The conversation whose log was looked into for that, and who runs it.
+    trial: str = ""
+    runner: int = 0
 
 
 # Both touched only by sent_poll, which only sent_loop runs.
@@ -13900,33 +13929,45 @@ def sent_feed(log_: SentLog, line: bytes) -> None:
         if files:
             caption = result.get("caption")
             log_.sends[call] = {
-                "id": call, "group": log_.path.stem + log_.turn,
+                "id": call, "agent": "claude", "group": log_.path.stem + log_.turn,
                 "ts": _restore_iso_utc(rec.get("timestamp")) or 0,
                 "caption": (caption[:SENT_CAPTION_MAX]
                             if isinstance(caption, str) else ""),
                 "files": files}
 
 
-def sent_read(log_: SentLog) -> None:
-    """Read what the log has grown by. A last line still being written is left
-    for the next read, and a log cut short or replaced is read again from its
-    start (sent_feed drops what it already has)."""
+# What only the lines of Claude Code's log that sent_feed wants can hold.
+SENT_CLAUDE_MARKS = (b"SendUserFile", b'"attachments"', b'"human"')
+
+
+def sent_read(log_: SentLog, marks=SENT_CLAUDE_MARKS, feed=None) -> None:
+    """Read what the log has grown by, giving `feed` the lines that hold one of
+    `marks`. A last line still being written is left for the next read, which
+    looks for its end from where this one stopped, and a log cut short or
+    replaced is read again from its start (`feed` drops what it already has)."""
+    feed = feed or sent_feed
     try:
         with open(log_.path, "rb") as fh:
             st = os.fstat(fh.fileno())
             if st.st_ino != log_.ino or st.st_size < log_.offset:
-                log_.ino, log_.offset, log_.turn = st.st_ino, 0, ""
+                log_.ino, log_.offset, log_.seen, log_.turn = st.st_ino, 0, 0, ""
             if st.st_size == log_.offset:
                 return
+            if log_.seen > log_.offset:
+                fh.seek(log_.seen)
+                rest = fh.readline()
+                log_.seen += len(rest)
+                if not rest.endswith(b"\n"):
+                    return
             fh.seek(log_.offset)
             for line in fh:
                 if not line.endswith(b"\n"):
+                    log_.seen = log_.offset + len(line)
                     return
                 log_.offset += len(line)
                 # A log is mostly other records, some of them megabytes.
-                if (b"SendUserFile" in line or b'"attachments"' in line
-                        or b'"human"' in line):
-                    sent_feed(log_, line)
+                if any(m in line for m in marks):
+                    feed(log_, line)
     except OSError:
         log_.path = None
 
@@ -13939,18 +13980,403 @@ def sent_log_path(sid: str, home: Path) -> Path | None:
         return None
 
 
-def sent_agent_id(pid: int, home: Path) -> str:
-    """The conversation a Claude Code process is in now, or "" once it is
-    gone: one that was killed leaves its session file behind."""
+def sent_alive(pid: int) -> bool:
     if not pid:
-        return ""
+        return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
-        return ""
+        return False
     except OSError:
         pass
-    return restore_session_id("claude", pid, home)
+    return True
+
+
+def sent_agent_id(pid: int, home: Path) -> str:
+    """The conversation a Claude Code process is in now, or "" once it is
+    gone: one that was killed leaves its session file behind."""
+    return restore_session_id("claude", pid, home) if sent_alive(pid) else ""
+
+
+# ---- the other agents ----
+# Which conversation a pane is in is never guessed at: a picture shown in
+# another session is worse than one not shown. Every rule below that finds none
+# or several gives "".
+
+# The shortest wait between two questions to a Codex process.
+SENT_ASK_S = 3.0
+
+# How long an answer that is only likely has to stay the same to be believed.
+SENT_SURE_S = 3.0
+
+SENT_MADE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
+
+
+def sent_made(path, folder: Path) -> dict | None:
+    """A picture an agent's log names, as sent_file gives it, if it is a
+    regular image file inside the agent's own `folder`. One that is no longer
+    there has no size: a copy of it may still be."""
+    if (not isinstance(path, str) or not os.path.isabs(path) or "\0" in path
+            or os.path.splitext(path)[1].lower() not in SENT_MADE_EXTS
+            or not Path(os.path.realpath(path)).is_relative_to(os.path.realpath(folder))):
+        return None
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return sent_file({"path": path}, "")
+    return (sent_file({"path": path, "size": st.st_size}, "")
+            if stat.S_ISREG(st.st_mode) else None)
+
+
+def sent_ids(paths, folder: Path) -> set[str]:
+    """The conversations whose lock file, <id>.lock in `folder`, is in `paths`."""
+    return {m.group(1) for p in paths if os.path.dirname(p) == str(folder)
+            for m in [re.fullmatch(f"({RESTORE_ID_RE.pattern})\\.lock",
+                                   os.path.basename(p))] if m}
+
+
+def sent_locks(pid: int, folder: Path) -> tuple[set[str], bool]:
+    """The conversations whose lock in `folder` a process holds, and whether
+    that is certain. /proc tells a lock held from a file only open; lsof, on
+    macOS, does not. The locks are never tried: that would take one, for a
+    moment, from the agent that wants it."""
+    folder = Path(os.path.realpath(folder))
+    proc = f"/proc/{pid}"
+    if not os.path.isdir(f"{proc}/fd"):
+        return sent_ids(restore_open_files(pid), folder), False
+    held = []
+    try:
+        for fd in os.listdir(f"{proc}/fd"):
+            try:
+                path = os.readlink(f"{proc}/fd/{fd}")
+                if (path.startswith(f"{folder}/")
+                        and "FLOCK" in Path(f"{proc}/fdinfo/{fd}").read_text()):
+                    held.append(path)
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return sent_ids(held, folder), True
+
+
+def sent_locked(folder: Path, ids: list[str]) -> dict[str, int]:
+    """Those of `ids` whose lock in `folder` some process holds, with its pid
+    (0 where lsof answered). Dear on Linux: /proc/locks can take 20 ms."""
+    folder = Path(os.path.realpath(folder))
+    inos = {}
+    for sid in ids:
+        try:
+            inos[str(os.stat(folder / f"{sid}.lock").st_ino)] = sid
+        except OSError:
+            pass
+    if not inos:
+        return {}
+    try:
+        text = Path("/proc/locks").read_text()
+    except OSError:
+        try:
+            out = subprocess.run(["lsof", "-n", "-P", "-Fn", "+d", str(folder)],
+                                 capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        open_ = sent_ids([x[1:] for x in out.splitlines() if x.startswith("n")], folder)
+        return dict.fromkeys(open_ & set(ids), 0)
+    held = {}
+    # "5: FLOCK  ADVISORY  WRITE 1234 08:02:395 0 EOF". The device there is not
+    # always the one stat gives (btrfs), so the process's own files decide.
+    for row in (x.split() for x in text.splitlines()):
+        sid = inos.get(row[5].rpartition(":")[2]) if len(row) > 5 else None
+        if (sid and row[1] == "FLOCK" and row[4].isdigit()
+                and sid in sent_locks(int(row[4]), folder)[0]):
+            held[sid] = int(row[4])
+    return held
+
+
+class SentAgent:
+    """One agent: how to tell the conversation a pane's process is in, where
+    that one's log is, and how to read it."""
+
+    # A conversation the pane has left can go on in another pane, so what it
+    # makes from then on is not this pane's.
+    stays = False
+
+    def key(self, pane: SentPane) -> str:
+        """What about the pane, when it changes, makes the last answer void."""
+        return ""
+
+    def ask(self, pane: SentPane, home: Path) -> tuple[str, bool]:
+        """The conversation of the process, or "", and whether that is certain
+        or only the one that fits."""
+        raise NotImplementedError
+
+    def path(self, sid: str, home: Path) -> Path | None:
+        raise NotImplementedError
+
+    def read(self, log_: SentLog) -> None:
+        raise NotImplementedError
+
+    def conversation(self, pane: SentPane, home: Path, now: float) -> str:
+        key = f"{pane.agent} {self.key(pane)}"
+        if key != pane.key:
+            pane.key, pane.asked, pane.maybe, pane.sure = key, float("-inf"), "", ""
+        if not sent_alive(pane.agent):
+            pane.sure = ""
+        elif now - pane.asked >= SENT_ASK_S:
+            pane.asked, pane.sure = now, ""
+            sid, certain = self.ask(pane, home)
+            if sid != pane.maybe:
+                pane.maybe, pane.since = sid, now
+            if certain or now - pane.since >= SENT_SURE_S:
+                pane.sure = sid
+        return pane.sure
+
+    def log(self, sid: str, home: Path) -> SentLog:
+        """A conversation's log, read up to now."""
+        log_ = SENT_LOGS.setdefault(sid, SentLog())
+        if log_.path is None:
+            log_.path = self.path(sid, home)
+        if log_.path is not None:
+            try:
+                self.read(log_)
+            except Exception as e:  # noqa: BLE001 (one log, not all of them)
+                # The line it broke on is behind it: the next poll goes on.
+                log(f"sent files: {log_.path}: {e!r}")
+        return log_
+
+
+class SentClaude(SentAgent):
+    """A file it keeps for each process names the conversation, on every poll."""
+
+    stays = True
+
+    def conversation(self, pane, home, now):
+        return sent_agent_id(pane.agent, home)
+
+    def path(self, sid, home):
+        return sent_log_path(sid, home)
+
+    def read(self, log_):
+        sent_read(log_)
+
+
+# The names Codex has given its conversations, as last read, by the index's
+# path: ((mtime, size), {id: name}).
+SENT_CODEX_NAMES: dict[str, tuple[tuple, dict]] = {}
+
+SENT_CODEX_MARKS = (b"image_gen.generation", b'"image_generation_end"',
+                    b'"UserMessage"', b'"user_message"', b'"session_meta"',
+                    b'"turn_context"')
+
+# What may stand before the name in the title: a microphone's dot, then a
+# spinner's frame or the note that it waits for the user.
+SENT_CODEX_LEAD_RE = re.compile(
+    r"(?:● )?(?:\[ [!.] \] Action Required \| |[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] )?")
+
+
+def sent_plain(text: str) -> str:
+    """A name as Codex puts it in the title: spaces run together, and without
+    the characters that do not show."""
+    return "".join(c for c in " ".join(text.split())
+                   if c == " " or unicodedata.category(c) not in ("Cc", "Cf")
+                   and not "\ufe00" <= c <= "\ufe0f")
+
+
+def sent_codex_title(title: str) -> str:
+    """The conversation's name in Codex's title, "<spinner> <name> | <folder>",
+    or "" where there is none yet or the user has set another title."""
+    lead = SENT_CODEX_LEAD_RE.match(title)
+    return sent_plain(title[lead.end():].rpartition(" | ")[0])
+
+
+def sent_codex_named(name: str, shown: str) -> bool:
+    """Whether a conversation called `name` could be the one `shown` in a title,
+    where a long name ends in "..."."""
+    return bool(shown) and (name == shown or shown.endswith("...")
+                            and name.startswith(shown[:-3].rstrip()))
+
+
+def sent_codex_home(pid: int, home: Path) -> Path:
+    """Codex's folder, by the process's own environment where that can be read
+    (/proc) and else by ours."""
+    try:
+        env = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        own = next((os.fsdecode(e[11:]) for e in env if e.startswith(b"CODEX_HOME=")), "")
+    except OSError:
+        own = os.environ.get("CODEX_HOME", "")
+    return Path(own) if os.path.isabs(own) else home / ".codex"
+
+
+def sent_codex_names(root: Path) -> dict[str, str]:
+    """The name of every conversation that has one. The index is only appended
+    to, the last line for an id being its name now. Codex's database has them
+    too, but reading that one takes part in its locking."""
+    p = root / "session_index.jsonl"
+    try:
+        st = p.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+        had = SENT_CODEX_NAMES.get(str(p))
+        if had and had[0] == stamp:
+            return had[1]
+        names = {}
+        for line in p.read_bytes().splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if (isinstance(rec, dict) and isinstance(rec.get("id"), str)
+                    and isinstance(rec.get("thread_name"), str)):
+                names[rec["id"]] = sent_plain(rec["thread_name"])
+    except OSError:
+        return {}
+    SENT_CODEX_NAMES[str(p)] = (stamp, names)
+    return names
+
+
+def sent_codex_subagent(path: Path | None) -> bool:
+    """Whether a log's first line says its conversation is another's helper."""
+    try:
+        with open(path, "rb") as fh:
+            meta = json.loads(fh.readline(RESTORE_CODEX_LINE_MAX))["payload"]
+        return isinstance(meta["source"], dict) and "subagent" in meta["source"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def sent_codex_feed(log_: SentLog, line: bytes) -> None:
+    """Take in one line of a Codex log: a message from the user, a picture made,
+    or the folder it works in. A resumed or forked log repeats its records, a
+    picture under the same id."""
+    # The picture itself is in there too, megabytes of base64.
+    head, mark, rest = line.partition(b'"result":"')
+    if mark and len(rest) > 1 << 16:
+        line = head + mark + rest[rest.find(b'"'):]
+    try:
+        rec = json.loads(line)
+    except ValueError:
+        return
+    p = rec.get("payload") if isinstance(rec, dict) else None
+    if not isinstance(p, dict):
+        return
+    if rec.get("type") in ("session_meta", "turn_context"):
+        if isinstance(p.get("cwd"), str):
+            log_.cwd = p["cwd"]
+        return
+    if rec.get("type") != "event_msg":
+        return
+    item, at = p.get("item"), p.get("completed_at_ms")
+    if p.get("type") == "item_completed" and isinstance(item, dict):
+        if item.get("type") == "UserMessage":
+            log_.turn = str(item.get("id") or log_.offset)
+        if item.get("type") != "Extension" or item.get("kind") != "image_gen.generation":
+            return
+        made, path = item.get("id"), item.get("savedPath")
+    elif p.get("type") == "user_message":
+        log_.turn = str(log_.offset)
+        return
+    elif p.get("type") == "image_generation_end":
+        # From Codex's source (0.179.0), not from a real log: what a log in its
+        # older "legacy" form has in place of the item above.
+        item, made, path = p, p.get("call_id"), p.get("saved_path")
+    else:
+        return
+    if (item.get("status") != "completed" or item.get("failure")
+            or not isinstance(made, str) or not made or made in log_.sends):
+        return
+    root = next((d.parent for d in log_.path.parents if d.name == "sessions"), None)
+    f = sent_made(path, root / "generated_images") if root else None
+    if f:
+        log_.sends[made] = {
+            "id": made, "agent": "codex", "group": log_.path.stem + log_.turn,
+            "ts": (at / 1000 if type(at) in (int, float)
+                   else _restore_iso_utc(rec.get("timestamp")) or 0),
+            "caption": "", "files": [f]}
+
+
+class SentCodex(SentAgent):
+    """The conversations are run by a daemon that every Codex shares, and the
+    process in the pane is only its screen. So the pane's title is what there is
+    to go by: it has the conversation's name, and that name has to be the one of
+    a single conversation of those now loaded (each locked by who runs it), at
+    work in the pane's folder.
+
+    The title has a new name about a second before the index does, in which
+    another conversation of that name would be the only one: hence SENT_SURE_S.
+
+    `codex exec`, and versions without the daemon, run the conversation
+    themselves and hold its lock and its log, which settles it.
+    """
+
+    def key(self, pane):
+        return sent_codex_title(pane.title)
+
+    def ask(self, pane, home):
+        args = restore_cmdline(pane.agent).split()
+        if "app-server" in args or any(re.match(r"--remote(=|$)", a) for a in args):
+            return "", False        # no screen, or that of another machine
+        root = sent_codex_home(pane.agent, home)
+        locks = root / "thread-writer-locks"
+        own, certain = sent_locks(pane.agent, locks)
+        if not own:
+            # From before the locks. A log can also be open just to be read.
+            certain = False
+            own = {m.group(1) for path in restore_open_files(pane.agent)
+                   for m in [RESTORE_CODEX_ROLLOUT_RE.search(path)] if m}
+        if len(own) > 1:
+            own = {s for s in own if not sent_codex_subagent(self.path(s, home, root))}
+        if own:
+            if len(own) > 1:
+                return "", False
+            pane.trial = own.pop()
+            self.log(pane.trial, home, root)
+            return pane.trial, certain
+        shown = self.key(pane)
+        if not shown:
+            return "", False
+        like = [s for s, name in sent_codex_names(root).items()
+                if RESTORE_ID_RE.fullmatch(s) and sent_codex_named(name, shown)]
+        if (len(like) == 1 and pane.runner
+                and like[0] in sent_locks(pane.runner, locks)[0]):
+            # The only one ever of that name, run by who ran the last answer.
+            pane.trial = like[0]
+        else:
+            held = sent_locked(locks, like)
+            if len(held) != 1:
+                return "", False
+            [(pane.trial, pane.runner)] = held.items()
+        cwd = self.log(pane.trial, home, root).cwd
+        same = cwd and pane.cwd and os.path.realpath(cwd) == os.path.realpath(pane.cwd)
+        return (pane.trial if same else ""), False
+
+    def path(self, sid, home, root=None):
+        try:
+            return max((((root or home / ".codex") / "sessions")
+                        .glob(f"*/*/*/rollout-*-{sid}.jsonl")),
+                       key=lambda p: p.stat().st_mtime, default=None)
+        except OSError:
+            return None
+
+    def log(self, sid, home, root=None):
+        log_ = SENT_LOGS.setdefault(sid, SentLog())
+        if log_.path is None and root:
+            log_.path = self.path(sid, home, root)
+        return super().log(sid, home)
+
+    def read(self, log_):
+        sent_read(log_, SENT_CODEX_MARKS, sent_codex_feed)
+
+
+# By the name of the agent's process.
+SENT_AGENTS: dict[str, SentAgent] = {
+    "claude": SentClaude(), "codex": SentCodex()}
+
+
+def sent_find(pane: SentPane, pid: str, tree: dict) -> None:
+    """Which agent runs in a pane, tmux having been told to run it as the pane
+    or, as a rule, under the pane's shell."""
+    own = next((n for kids in tree.values() for p, n in kids if p == int(pid)), "")
+    found = ((own, int(pid)) if own in SENT_AGENTS
+             else restore_agent_under(pid, tree, SENT_AGENTS) or ("claude", int(pid)))
+    pane.source, pane.agent = SENT_AGENTS[found[0]], found[1]
 
 
 def sent_poll(views: dict[str, str], home: Path | None = None,
@@ -13959,14 +14385,19 @@ def sent_poll(views: dict[str, str], home: Path | None = None,
     watches), oldest first, after reading what their logs have grown by."""
     home = Path.home() if home is None else home
     now = time.monotonic() if now is None else now
-    rc, out = tmux("list-panes", "-a", "-F", "#{session_name}\t#{pane_pid}")
+    # -u, or a server started outside a UTF-8 locale gets titles with "_" for
+    # every other character. The title goes last, for it may hold a tab.
+    rc, out = tmux("-u", "list-panes", "-a", "-F", "#{session_name}\t#{pane_pid}"
+                   "\t#{pane_current_path}\t#{pane_title}")
     if rc != 0:
         return {}
     panes: dict[str, list[str]] = {}
+    said: dict[str, tuple[str, str]] = {}
     for line in out.splitlines():
-        name, _, pid = line.partition("\t")
+        name, pid, cwd, title = (line.split("\t", 3) + [""] * 3)[:4]
         if pid.isdigit():
             panes.setdefault(name, []).append(pid)
+            said[pid] = cwd, title
     for pid in SENT_PANES.keys() - {p for pids in panes.values() for p in pids}:
         del SENT_PANES[pid]
 
@@ -13977,34 +14408,35 @@ def sent_poll(views: dict[str, str], home: Path | None = None,
     tree = None
     for pid in {p for pids in watched.values() for p in pids}:
         pane = SENT_PANES.setdefault(pid, SentPane())
-        sid = sent_agent_id(pane.agent, home)
-        if not sid and now - pane.looked >= SENT_LOOK_S:
-            pane.looked = now
-            tree = restore_process_tree() if tree is None else tree
-            found = restore_agent_under(pid, tree)
-            # tmux can also have been told to run Claude Code as the pane.
-            pane.agent = (found[1] if found and found[0] == "claude"
-                          else int(pid))
-            sid = sent_agent_id(pane.agent, home)
-        if sid and sid not in pane.logs:
-            pane.logs.append(sid)
-    for sid in SENT_LOGS.keys() - {s for p in SENT_PANES.values() for s in p.logs}:
+        pane.cwd, pane.title = said[pid]
+        pane.was, pane.sid = pane.sid, ""
+        try:
+            sid = pane.source.conversation(pane, home, now) if pane.source else ""
+            if not sid and now - pane.looked >= SENT_LOOK_S:
+                pane.looked = now
+                tree = restore_process_tree() if tree is None else tree
+                sent_find(pane, pid, tree)
+                sid = pane.source.conversation(pane, home, now)
+        except Exception as e:  # noqa: BLE001 (one pane, not all of them)
+            log(f"sent files: pane {pid}: {e!r}")
+            continue
+        pane.sid = sid
+        if sid:
+            pane.logs.setdefault(sid, (pane.source, {}))
+    for sid in SENT_LOGS.keys() - {s for p in SENT_PANES.values() for s in (*p.logs, p.trial)}:
         del SENT_LOGS[sid]
 
-    sends = {}
+    read, sends = {}, {}
     for view, pids in watched.items():
         found = {}
-        for sid in dict.fromkeys(s for p in pids for s in SENT_PANES[p].logs):
-            log_ = SENT_LOGS.setdefault(sid, SentLog())
-            if log_.path is None:
-                log_.path = sent_log_path(sid, home)
-            if log_.path is not None:
-                try:
-                    sent_read(log_)
-                except Exception as e:  # noqa: BLE001 (one log, not all of them)
-                    # The line it broke on is behind it: the next poll goes on.
-                    log(f"sent files: {log_.path}: {e!r}")
-            found.update(log_.sends)
+        for pane in (SENT_PANES[p] for p in dict.fromkeys(pids)):
+            for sid, (source, had) in pane.logs.items():
+                # Of one just left, what came since the last poll is still ours.
+                if source.stays or sid in (pane.sid, pane.was):
+                    if sid not in read:
+                        read[sid] = source.log(sid, home).sends
+                    had.update(read[sid])
+                found.update(had)
         sends[view] = sorted(found.values(), key=lambda s: s["ts"])[-SENT_MAX:]
     return sends
 
