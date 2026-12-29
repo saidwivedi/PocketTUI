@@ -1174,6 +1174,39 @@ class TestRealTmux:
                          "copy-mode-match-style")
         assert (rc, out.strip()) == (0, "")
 
+    def test_a_resize_keeps_the_place_scrolled_back_to(self, client):
+        """tmux 3.5 puts the cursor's line, the bottom one after scrolling, at
+        the top of a resized pane in copy mode. A bar coming up under the
+        terminal must not turn a page of what is being read."""
+        self.new_session("base")
+        pane = A.active_pane_id("base")
+        A.tmux("set-option", "-g", "status", "off")
+        A.tmux("send-keys", "-t", "base", "seq 1 200", "Enter")
+
+        def top():
+            out = A.tmux("display-message", "-p", "-t", pane,
+                         "#{history_size} #{scroll_position} #{pane_height}")[1]
+            size, back, rows = (int(n or 0) for n in out.rstrip("\n").split(" "))
+            return size - back, rows
+        with client.websocket_connect("/ws/attach/base") as ws:
+            hello(ws, cols=80, rows=20)
+            assert wait_for(lambda: top()[1] == 20)
+            assert wait_for(lambda: "\n200\n" in A.tmux("capture-pane", "-p", "-t", pane)[1])
+            A.tmux("copy-mode", "-t", pane)
+            A.tmux("send-keys", "-t", pane, "-N", "60", "-X", "scroll-up")
+            line = top()[0]
+            for rows in (16, 20):
+                ws.send_text(json.dumps({"type": "resize", "cols": 80, "rows": rows}))
+                assert wait_for(lambda: top()[1] == rows)
+                assert top()[0] == line
+            # A selection's cursor is not moved for it.
+            A.tmux("send-keys", "-t", pane, "-X", "bottom-line")
+            A.tmux("send-keys", "-t", pane, "-X", "begin-selection")
+            A.tmux("send-keys", "-t", pane, "-X", "cursor-right")
+            A.hold_scroll("phone-base")
+            assert A.tmux("display-message", "-p", "-t", pane,
+                          "#{copy_cursor_y}")[1].strip() == "19"
+
     # -- the pair: a phone and a laptop on one window -----------------------
 
     def test_activity_still_decides_the_shared_window_size(self, client):

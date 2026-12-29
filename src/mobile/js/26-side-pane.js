@@ -360,6 +360,9 @@ function sideWireBar(root) {
   for (const btn of root.querySelectorAll(".dock-swap")) {
     btn.addEventListener("click", sideSwap);
   }
+  for (const btn of root.querySelectorAll(".dock-sent")) {
+    btn.addEventListener("click", () => sentSheetOpen());
+  }
   for (const btn of root.querySelectorAll(".dock-split")) {
     btn.addEventListener("click", () => {
       const wrap = btn.closest(".dock-split-wrap");

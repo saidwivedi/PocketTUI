@@ -631,6 +631,8 @@ async function capture(browser, srv, name, spec, theme, outDir) {
 
   if (spec.files) {
     await pressOn(page, spec, "#keybar .k-files");
+    // On the phone the key asks which files.
+    if (spec.phone) await pressOn(page, spec, "#btn-pop-files");
     await page.waitForFunction(() => $("files-list").children.length > 0, { timeout: 10000 });
     for (const row of spec.files) {
       await sleep(400);

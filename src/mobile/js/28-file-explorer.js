@@ -3112,9 +3112,10 @@ const api = {
   isDocked: () => filesDocked,
   isOpen: () => root.classList.contains("active"),
   isExpanded: () => !!(ws && ws.on),
-  // Somebody is typing in this pane or has edits in it that are not saved: a
-  // file nobody asked for keeps out.
-  isBusy: () => !!(ws && ws.dirtyCount())
+  // A file nobody asked for keeps out: something other than the folder's
+  // listing is on view here, somebody is typing, or edits are not saved.
+  isBusy: () => filesHistoryOn
+    || !!(ws && (ws.solo || ws.dirtyCount() || (ws.on && ws.groups.some((g) => g.active))))
     || (typingFocus() && root.contains(document.activeElement)),
   // The path of the file over the docked listing, or "" for none.
   fileShown: () => (ws && ws.solo ? ws.solo.path : ""),

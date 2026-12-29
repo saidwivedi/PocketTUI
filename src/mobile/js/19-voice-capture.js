@@ -1906,7 +1906,7 @@ function buildKeybar() {
     b.addEventListener("click", () => {
       if (swiped) { swiped = false; return; }   // the swipe already sent its alternate
       if (k.compose) { toggleCompose(); return; }
-      if (k.files) { openFilesAtCwd(); return; }
+      if (k.files) { filesKeyPressed(); return; }
       // 42-browser.js defines toggleBrowserPane(); guarded the same way
       // btn-browser's own click handler is, so this key does nothing until
       // it lands. A toggle rather than an open, the folder key's way: beside a

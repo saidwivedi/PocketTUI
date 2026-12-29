@@ -797,6 +797,7 @@ function closeTerminal(skipReload) {
     stashFileView(currentSession, null);
   }
   currentSession = null;
+  sentShut();
   // Same as the session switch above: an intentional close is a hidden, or
   // reopening within the linger window claims nothing.
   sendVisibility(false);
@@ -1130,6 +1131,13 @@ window.addEventListener("popstate", (e) => {
     pendingSwitch = null;
     stashFileView(p.from, fileViewKind());
     openTerminal(p.name, true);
+    return;
+  }
+  // The sent files' sheet and pop-up pushed nothing, so the pop spent the
+  // terminal's entry, which goes back.
+  if (sentBack()) {
+    e.stopImmediatePropagation();
+    history.pushState({ term: currentSession }, "", location.href);
     return;
   }
   // A full-screen editor or reader leaves the terminal .active underneath, so

@@ -591,6 +591,7 @@
        fills the open part; the cross stays put. -->
   <div id="sent-bar" role="status" aria-live="polite">
     <div class="sent-files"></div>
+    <button type="button" id="sent-all" hidden><span></span></button>
     <button type="button" id="sent-dismiss" aria-label="Dismiss"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
   <!-- A recorded take whose upload failed for a reason that was not the engine's
@@ -669,6 +670,19 @@
     </button>
   </div>
   <div class="keybar" id="keybar"></div>
+  <!-- What the docked bar's folder key drops: which files are meant
+       (53-sent-files.js). -->
+  <div id="files-pop-scrim"></div>
+  <div id="files-pop" role="menu" aria-label="Files">
+    <button type="button" role="menuitem" id="btn-pop-sent">
+      <span class="pop-ic"><svg aria-hidden="true"><use href="#i-image"/></svg><span class="pop-count"></span></span>
+      <span class="pop-label"></span>
+    </button>
+    <button type="button" role="menuitem" id="btn-pop-files">
+      <span class="pop-ic"><svg aria-hidden="true"><use href="#i-folder"/></svg></span>
+      <span class="pop-label">File browser</span>
+    </button>
+  </div>
   <!-- The pin that holds the key pill open — the pill being what the bar above
        becomes where a hardware keyboard makes most of its keys redundant (see
        KEY PILL in styles.css). It sits in the pill as the row's last slot but
@@ -849,6 +863,10 @@
          the bar, there while the tab in front is a brief (47-workspace.js). -->
     <button class="icon-btn dock-hc-cmd" type="button" hidden
             data-more="Refresh command…" aria-label="Refresh command…"></button>
+    <!-- The same kind of row, there while Claude has sent files in the
+         session (53-sent-files.js). -->
+    <button class="icon-btn dock-sent" type="button" hidden
+            data-more="Sent by Claude" aria-label="Sent by Claude"></button>
     <!-- With a file on screen only: the editor header's Wrap key
          (#btn-editor-wrap) for the workspace's tabs, the same setting, lit
          while the tab in front wraps (47-workspace.js). -->
@@ -1760,6 +1778,13 @@
      (folderPickerWorks, 28-file-explorer.js). -->
 <input type="file" id="files-upload-input" multiple style="display:none">
 <input type="file" id="files-upload-dir-input" webkitdirectory multiple style="display:none">
+
+<!-- Every file Claude has sent in the session (53-sent-files.js). -->
+<div class="sheet" id="sheet-sent" role="dialog" aria-modal="true" aria-labelledby="sent-title">
+  <h2 id="sent-title">Sent by Claude</h2>
+  <button type="button" class="icon-btn" id="btn-sent-close" aria-label="Close"><svg><use href="#i-close"/></svg></button>
+  <div id="sent-list"></div>
+</div>
 
 <!-- ============================================================
      SESSION (alias / rename / kill)

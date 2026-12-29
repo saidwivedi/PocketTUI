@@ -1703,6 +1703,78 @@ def test_a_sent_file_links_whole_from_every_row_of_its_card(doc, tmp_path, name,
         assert len(row["provided"]) == len(want), (name, i + 1)
 
 
+def _sent_js(doc):
+    """What decides about the files Claude sent (53-sent-files.js)."""
+    return "\n".join([re.search(r"\n(let currentSession\b[^\n]*)", doc).group(1)]
+                     + [_js_chunk(doc, h) for h in (
+        "const FILES_MEDIA_RE", "const FILES_PDF_RE", "const FILES_MD_RE", "const FILES_HTML_RE",
+        "const HC_BRIEF_RE", "function wsKindOf(", "function sentKind(", "function sentFiles(",
+        "function sentDockable(", "async function sentWhere(", "async function sentReady(")])
+
+
+def test_a_file_sent_twice_in_a_reply_is_there_once_per_content(doc, tmp_path):
+    out = _node_json(tmp_path, "sent.mjs", _sent_js(doc) + """
+const f = (path, sha, size) => ({ path, sha, size });
+const send = (id, group, ...files) => ({ id, group, files });
+const list = [send("1", "g", f("/a", "x", 1), f("/b", "", 5)), send("2", "g", f("/a", "x", 1)),
+              send("3", "g", f("/a", "y", 1)), send("4", "g", f("/b", "", 5), f("/b", "", 6)),
+              send("5", "h", f("/a", "x", 1))];
+console.log(JSON.stringify(sentFiles(list).map((x) => [x.s.id, x.i, x.f.path])));
+""")
+    assert out == [["2", 0, "/a"], ["3", 0, "/a"], ["4", 0, "/b"], ["4", 1, "/b"], ["5", 0, "/a"]]
+
+
+def test_a_new_file_takes_the_docked_pane_only_from_its_listing(doc, tmp_path):
+    busy = re.search(r"\n  isBusy: (\(\) =>.*?),\n  //", doc, re.S).group(1)
+    out = _node_json(tmp_path, "dock.mjs", _sent_js(doc) + """
+let pane, filesHistoryOn = false, typing = false, ws = null;
+const root = { contains: () => true }, document = { activeElement: null };
+const typingFocus = () => typing, filesTabPane = () => pane;
+const at = { isBusy: %s, canDownload: () => true };
+const s = { live: true, files: [{ path: "/r/page.html" }, { path: "/r/a.zip" }, { path: "/r/a.png" }] };
+const none = { solo: null, on: false, groups: [], dirtyCount: () => 0 }, got = {};
+got.undocked = sentDockable(s);
+pane = at;
+got.listing = sentDockable(s);
+ws = none; got.listingAgain = sentDockable(s);
+ws = { ...none, on: true, groups: [{ active: null }] }; got.expandedEmpty = sentDockable(s);
+got.heardOfOnAttach = sentDockable({ ...s, live: false });
+ws = { ...none, solo: { path: "/r/x.md" } }; got.fileOnView = sentDockable(s);
+ws = { ...none, on: true, groups: [{ active: null }, { active: {} }] }; got.expandedFile = sentDockable(s);
+ws = { ...none, dirtyCount: () => 1 }; got.unsaved = sentDockable(s);
+ws = none; typing = true; got.typing = sentDockable(s);
+typing = false; filesHistoryOn = true; got.history = sentDockable(s);
+console.log(JSON.stringify(got));
+""" % busy)
+    assert out == {"undocked": -1, "listing": 2, "listingAgain": 2, "expandedEmpty": 2,
+                   "heardOfOnAttach": -1, "fileOnView": -1, "expandedFile": -1,
+                   "unsaved": -1, "typing": -1, "history": -1}
+
+
+def test_a_tap_on_a_sent_file_is_dropped_once_the_session_changed(doc, tmp_path):
+    out = _node_json(tmp_path, "tap.mjs", _sent_js(doc) + """
+let sentKey = "p a", leave = false;
+const toasts = [], asked = [], toast = (m) => toasts.push(m), baseName = (p) => p.split("/").pop();
+const apiURL = (u) => u, authHeaders = (h) => h, states = [];
+const fetch = async (u, o) => {
+  asked.push(JSON.parse(o.body).files[0].beside);
+  if (leave) { sentKey = "p b"; currentSession = "b"; }
+  const f = states.shift();
+  return f ? { ok: true, json: async () => ({ files: [f] }) } : { ok: false };
+};
+currentSession = "a";
+const x = { s: { id: "1" }, i: 0, f: { path: "/r/a.png" } }, got = [];
+states.push({ path: "/kept/a.png", state: "ok" }, { path: "/r/a.png", state: "gone" }, null,
+            { path: "/kept/a.png", state: "ok" });
+got.push(await sentReady(x, "media"), await sentReady(x, "html"), await sentReady(x, "file"));
+leave = true;
+got.push(await sentReady(x, "reader"));
+console.log(JSON.stringify({ got, toasts, asked }));
+""")
+    assert out == {"got": ["/kept/a.png", "", "/r/a.png", ""], "asked": [False, True, False, True],
+                   "toasts": ["a.png no longer exists"]}
+
+
 def _explorer_popstate(doc):
     at = doc.index('\nwindow.addEventListener("popstate", () => {') + 1
     return doc[at:doc.index("\n});\n", at) + 5]

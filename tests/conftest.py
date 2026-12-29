@@ -43,3 +43,12 @@ def private_restore_dir(monkeypatch, tmp_path_factory):
     if app is not None and hasattr(app, "RESTORE_DIR"):
         monkeypatch.setattr(app, "RESTORE_DIR",
                             tmp_path_factory.mktemp("restore"))
+
+
+# The copies of the files Claude sent, under ~/.pockettui/sent, for the same
+# reason.
+@pytest.fixture(autouse=True)
+def private_sent_dir(monkeypatch, tmp_path_factory):
+    app = sys.modules.get("app")
+    if app is not None and hasattr(app, "SENT_DIR"):
+        monkeypatch.setattr(app, "SENT_DIR", tmp_path_factory.mktemp("kept") / "sent")

@@ -36,6 +36,7 @@ import math
 import mimetypes
 import os
 import pty
+import queue
 import re
 import secrets
 import shlex
@@ -57,7 +58,7 @@ import wave
 import weakref
 import zipfile
 import zlib
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from html import escape as html_escape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -4426,6 +4427,9 @@ def api_fs_write(body: dict = Body(...)) -> Response:
     p = fs_path(str(body.get("path", "")))
     if p is None:
         return fs_error("bad_path", 400)
+    # A kept copy is what was sent, whatever an editor makes of it.
+    if p.is_relative_to(SENT_DIR):
+        return fs_error("not_writable", 403)
     content = body.get("content")
     if not isinstance(content, str):
         return fs_error("bad_content", 400)
@@ -10484,6 +10488,21 @@ def set_winsize(fd: int, cols: int, rows: int) -> bool:
     return True
 
 
+def hold_scroll(view: str) -> None:
+    """Have a view that is scrolled back stay where it is over the resize that
+    comes next.
+
+    In copy mode tmux 3.5 puts the cursor's line at the top of the resized pane,
+    and scrolling leaves the cursor wherever it was, mostly at the bottom: a
+    screenful is skipped. With the cursor on the top line nothing moves. A
+    selection or a search keeps its cursor, which is part of it.
+    """
+    rc, out = tmux("display-message", "-p", "-t", f"={view}:",
+                   "#{pane_mode} #{selection_present}#{search_present}")
+    if rc == 0 and re.fullmatch(r"copy-mode 0?0?", out.rstrip("\n")):
+        tmux("send-keys", "-t", f"={view}:", "-X", "top-line")
+
+
 # The window a device is looking at should be sized for that device, and tmux
 # under `window-size latest` gives it to whichever client was active last.
 # Typing counts; a fresh attach counts; refresh-client does not, and neither
@@ -10734,7 +10753,7 @@ class Attachment:
 
     __slots__ = ("pid", "fd", "out", "done", "retired", "session", "dev",
                  "visible", "last_seen", "last_claim", "live", "linger_task",
-                 "reader", "pending", "paused", "sent")
+                 "reader", "pending", "paused", "sent", "since")
 
     def __init__(self, pid: int, fd: int, out: asyncio.Queue,
                  session: str = "", dev: str = "") -> None:
@@ -10770,6 +10789,9 @@ class Attachment:
         # Ids of the sent files this connection's client has been told of
         # (sent_loop).
         self.sent: set[str] = set()
+        # When this connection began, which is what makes a send news to it
+        # rather than something it is catching up on.
+        self.since = time.time()
 
     def retire(self) -> None:
         # `live` goes down with the socket, not with the teardown that follows
@@ -10805,6 +10827,7 @@ class Attachment:
         self.retired = asyncio.Event()
         self.last_seen = time.monotonic()
         self.sent = set()
+        self.since = time.time()
 
     def notify(self, text: str) -> None:
         """Queue one JSON control message for this connection's client."""
@@ -11701,6 +11724,7 @@ async def ws_attach(ws: WebSocket, session_name: str) -> None:
                 if ctl and ctl.get("type") == "resize":
                     rcols = ctl.get("cols", 80)
                     rrows = ctl.get("rows", 24)
+                    await run_in_threadpool(hold_scroll, view)
                     changed = set_winsize(fd, rcols, rrows)
                     log(f"conn {cid} resize {rcols}x{rrows}"
                         + ("" if changed else " (unchanged)"))
@@ -13769,6 +13793,8 @@ SENT_MAX = 200
 
 SENT_CAPTION_MAX = 300
 
+SENT_HASH_RE = re.compile(r"[0-9a-f]{64}")
+
 
 @dataclasses.dataclass
 class SentLog:
@@ -13777,6 +13803,8 @@ class SentLog:
     path: Path | None = None
     ino: int = 0
     offset: int = 0
+    # The user's last message before `offset`, by its record's id.
+    turn: str = ""
     calls: set = dataclasses.field(default_factory=set)
     sends: dict = dataclasses.field(default_factory=dict)
 
@@ -13805,34 +13833,62 @@ def sent_file(att, cwd: str) -> dict | None:
     path = att.get("path") if isinstance(att, dict) else None
     if not isinstance(path, str) or not os.path.isabs(path):
         return None
-    size = att.get("size")
+    size, sha = att.get("size"), att.get("content_sha256")
     also = ["~/" + path[len(root) + 1:] if tilde else path[len(root) + 1:]
             for root, tilde in ((str(Path.home()), True), (cwd.rstrip("/"), False))
             if root and path.startswith(root + "/")]
     return {"path": path, "size": size if isinstance(size, int) else None,
+            # Not in logs before Claude Code 2.1.333.
+            "sha": sha if isinstance(sha, str) and SENT_HASH_RE.fullmatch(sha) else "",
             "also": also}
 
 
+def sent_from_user(rec: dict) -> bool:
+    """Whether a record is a message a person typed.
+
+    Everything handed to the model as the user's turn says where it came from:
+    `origin.kind` is "human" for what was typed, and "task-notification" or
+    "peer" for what a background task or another agent reported. Tool results,
+    injected reminders, compaction summaries and slash commands have no origin.
+    A message typed while Claude was working is delivered into the running turn
+    as an attachment, which carries the origin instead.
+    """
+    att = rec.get("attachment")
+    if isinstance(att, dict) and att.get("type") == "queued_command":
+        rec = att
+    origin = rec.get("origin")
+    return isinstance(origin, dict) and origin.get("kind") == "human"
+
+
 def sent_feed(log_: SentLog, line: bytes) -> None:
-    """Take in one log line: a SendUserFile call, or the result of one.
+    """Take in one log line: a message from the user, a SendUserFile call, or
+    the result of one. A send belongs to the message before it (`group`), which
+    is what its client shows together.
 
     Other tools' results can carry an "attachments" list too, so a result
     counts only when it answers a call seen by that name. The call's id also
     names the send: a resumed conversation repeats its records, id and all.
+    An id that is no string names nothing.
     """
     try:
         rec = json.loads(line)
     except ValueError:
         return
-    message = rec.get("message") if isinstance(rec, dict) else None
+    if not isinstance(rec, dict):
+        return
+    if sent_from_user(rec):
+        log_.turn = str(rec.get("uuid") or "")
+    message = rec.get("message")
     content = message.get("content") if isinstance(message, dict) else None
     for block in content if isinstance(content, list) else ():
         if not isinstance(block, dict):
             continue
-        if block.get("type") == "tool_use" and block.get("name") == "SendUserFile":
-            log_.calls.add(block.get("id"))
+        if (block.get("type") == "tool_use" and block.get("name") == "SendUserFile"
+                and isinstance(block.get("id"), str)):
+            log_.calls.add(block["id"])
         call = block.get("tool_use_id")
-        if (block.get("type") != "tool_result" or call not in log_.calls
+        if (block.get("type") != "tool_result" or not isinstance(call, str)
+                or call not in log_.calls
                 or call in log_.sends):
             continue
         # None in some replayed records.
@@ -13844,7 +13900,8 @@ def sent_feed(log_: SentLog, line: bytes) -> None:
         if files:
             caption = result.get("caption")
             log_.sends[call] = {
-                "id": call, "ts": _restore_iso_utc(rec.get("timestamp")) or 0,
+                "id": call, "group": log_.path.stem + log_.turn,
+                "ts": _restore_iso_utc(rec.get("timestamp")) or 0,
                 "caption": (caption[:SENT_CAPTION_MAX]
                             if isinstance(caption, str) else ""),
                 "files": files}
@@ -13858,7 +13915,7 @@ def sent_read(log_: SentLog) -> None:
         with open(log_.path, "rb") as fh:
             st = os.fstat(fh.fileno())
             if st.st_ino != log_.ino or st.st_size < log_.offset:
-                log_.ino, log_.offset = st.st_ino, 0
+                log_.ino, log_.offset, log_.turn = st.st_ino, 0, ""
             if st.st_size == log_.offset:
                 return
             fh.seek(log_.offset)
@@ -13867,7 +13924,8 @@ def sent_read(log_: SentLog) -> None:
                     return
                 log_.offset += len(line)
                 # A log is mostly other records, some of them megabytes.
-                if b"SendUserFile" in line or b'"attachments"' in line:
+                if (b"SendUserFile" in line or b'"attachments"' in line
+                        or b'"human"' in line):
                     sent_feed(log_, line)
     except OSError:
         log_.path = None
@@ -13941,16 +13999,314 @@ def sent_poll(views: dict[str, str], home: Path | None = None,
             if log_.path is None:
                 log_.path = sent_log_path(sid, home)
             if log_.path is not None:
-                sent_read(log_)
+                try:
+                    sent_read(log_)
+                except Exception as e:  # noqa: BLE001 (one log, not all of them)
+                    # The line it broke on is behind it: the next poll goes on.
+                    log(f"sent files: {log_.path}: {e!r}")
             found.update(log_.sends)
         sends[view] = sorted(found.values(), key=lambda s: s["ts"])[-SENT_MAX:]
     return sends
 
 
+# ---- the copies ----
+# What was sent is often a scratch file, overwritten or deleted soon after, so
+# each is copied when it is first heard of. A copy is
+# <SENT_DIR>/<sha256 of the content>/<the file's own name>: a path like any
+# other, so the viewer, the thumbnails, the downloads and their signed links
+# work on it as they are and no route reaches further than before; and a folder
+# of its own, which is all that a page rendered from there can read. The same
+# content under a second name is a second link to the one file.
+#
+# index.json says what is there: `files`, by hash, and `sends`, the copy of each
+# file sent, by "<send id>/<its place>". "" is one that is not to be copied
+# again, since it was dropped to make room. Only what the index names is ever
+# removed.
+
+SENT_DIR = Path.home() / ".pockettui" / "sent"
+SENT_KEEP_BYTES = 1 << 30
+# Past this a file is not copied; the original is opened whatever became of it.
+SENT_KEEP_FILE = 100 << 20
+SENT_COPY_S = 60        # the longest one copy may take
+SENT_STUCK_MAX = 4      # copies past that at a time, before the rest wait
+SENT_INDEX_MAX = 5000
+SENT_FRESH_S = 60
+
+SENT_INDEX_LOCK = threading.Lock()
+SENT_TRIED: set[str] = set()     # files asked for once in this process
+SENT_JOBS: dict[bool, queue.SimpleQueue] = {}    # by whether it is news
+
+
+def sent_real(p: Path, kind) -> bool:
+    """Whether `p` itself, not what a link there points at, is a `kind`."""
+    try:
+        return kind(os.lstat(p).st_mode)
+    except OSError:
+        return False
+
+
+def sent_dir() -> None:
+    """The store, private to the user. Raises where it cannot be that."""
+    SENT_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    st = os.lstat(SENT_DIR)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise PermissionError(f"{SENT_DIR} is not a folder of ours")
+    if stat.S_IMODE(st.st_mode) != 0o700:
+        os.chmod(SENT_DIR, 0o700)
+
+
+def sent_index_read() -> dict:
+    try:
+        idx = json.loads((SENT_DIR / "index.json").read_text("utf-8"))
+        if isinstance(idx["files"], dict) and isinstance(idx["sends"], dict):
+            return idx
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return {"files": {}, "sends": {}}
+
+
+@contextmanager
+def sent_index():
+    """The index, to change: read, and written back when the block is done, with
+    no other thread or server of this user's at it meanwhile."""
+    sent_dir()
+    with SENT_INDEX_LOCK:
+        fd = os.open(SENT_DIR / ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            idx = sent_index_read()
+            yield idx
+            for key in list(idx["sends"])[:-SENT_INDEX_MAX]:
+                del idx["sends"][key]
+            atomic_write(SENT_DIR / "index.json", json.dumps(idx).encode("utf-8"), 0o600)
+        finally:
+            os.close(fd)
+
+
+def sent_copy(idx: dict, key: str) -> Path | None:
+    """The copy kept of a sent file, if it is there and is ours."""
+    digest, _, name = str(idx["sends"].get(key) or "").partition("/")
+    if not SENT_HASH_RE.fullmatch(digest) or name != os.path.basename(name) or not name:
+        return None
+    p = SENT_DIR / digest / name
+    return p if sent_real(p.parent, stat.S_ISDIR) and sent_real(p, stat.S_ISREG) else None
+
+
+def sent_drop(idx: dict, digest: str) -> None:
+    """Remove one copy, under each of its names, and nothing else in there."""
+    rec = idx["files"].pop(digest)
+    home = SENT_DIR / digest
+    if SENT_HASH_RE.fullmatch(digest) and sent_real(home, stat.S_ISDIR):
+        for name in rec["names"]:
+            if name == os.path.basename(name) and sent_real(home / name, stat.S_ISREG):
+                os.unlink(home / name)
+        try:
+            os.rmdir(home)
+        except OSError:
+            pass
+    for key, at in idx["sends"].items():
+        if at.startswith(digest + "/"):
+            idx["sends"][key] = ""
+
+
+def sent_store(tmp: Path, digest: str, key: str, name: str, size: int, ts: float) -> None:
+    """File a finished copy under its content, the oldest sends' making room."""
+    home = SENT_DIR / digest
+    with sent_index() as idx:
+        files, sends = idx["files"], idx["sends"]
+        if key in sends:
+            return
+        rec = files.get(digest)
+        if rec is None:
+            older = sorted((h for h in files if files[h]["at"] < ts),
+                           key=lambda h: files[h]["at"])
+            over = sum(r["size"] for r in files.values()) + size - SENT_KEEP_BYTES
+            if over > sum(files[h]["size"] for h in older):
+                sends[key] = ""     # it would be the first to go
+                return
+            for h in older:
+                if over <= 0:
+                    break
+                over -= files[h]["size"]
+                sent_drop(idx, h)
+        if not sent_real(home, stat.S_ISDIR):
+            os.mkdir(home, 0o700)
+        had = next((n for n in rec["names"] if sent_real(home / n, stat.S_ISREG)), None) if rec else None
+        if had is None:
+            os.replace(tmp, home / name)
+            rec = files[digest] = {"size": size, "at": ts, "names": [name]}
+        elif name not in rec["names"]:
+            os.link(home / had, home / name, follow_symlinks=False)
+            rec["names"].append(name)
+        rec["at"] = max(rec["at"], ts)
+        sends[key] = f"{digest}/{name}"
+
+
+def sent_unchanged(st: os.stat_result, f: dict, ts: float) -> bool:
+    """Whether a file looks like what was sent at `ts`, by its size and age."""
+    return (stat.S_ISREG(st.st_mode) and f["size"] in (None, st.st_size)
+            and (not ts or st.st_mtime <= ts))
+
+
+def sent_keep(send: dict, i: int, idle: bool = False) -> None:
+    """Copy one sent file, if it still is what was sent.
+
+    The log's hash settles that where there is one. Without it the size has to
+    match and the file must not have been written since; and nothing may have
+    written it while it was read.
+    """
+    f, ts, key = send["files"][i], send["ts"], f'{send["id"]}/{i}'
+    size, sha = f["size"], f["sha"]
+    p = fs_path(f["path"])
+    if (p is None or size is None or size > SENT_KEEP_FILE or not (sha or ts)
+            or key in sent_index_read()["sends"]):
+        return
+    tmp = None
+    try:
+        # Non-blocking, or the open of a pipe would wait for its writer.
+        with open(os.open(p, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC), "rb") as src:
+            st = os.fstat(src.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_size != size:
+                return
+            if not sha and not sent_unchanged(st, f, ts):
+                return
+            sent_dir()
+            fd, tmp = tempfile.mkstemp(dir=SENT_DIR, prefix=".copy-")
+            digest, got, until = hashlib.sha256(), 0, time.monotonic() + SENT_COPY_S
+            with open(fd, "wb") as out:
+                while chunk := src.read(1 << 20):
+                    got += len(chunk)
+                    if got > size or time.monotonic() > until:
+                        return
+                    digest.update(chunk)
+                    out.write(chunk)
+                    if idle:
+                        time.sleep(0.02)
+            now = os.fstat(src.fileno())
+        if got != size or (digest.hexdigest() != sha if sha
+                           else (now.st_size, now.st_mtime_ns) != (st.st_size, st.st_mtime_ns)):
+            return
+        sent_store(Path(tmp), digest.hexdigest(), key, p.name, size, ts)
+    except OSError as e:
+        if e.errno not in (errno.ENOENT, errno.ENOTDIR):
+            log(f"sent files: no copy of {p}: {e!r}")
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def sent_keep_one(send: dict, i: int, idle: bool) -> None:
+    try:
+        sent_keep(send, i, idle)
+    except Exception as e:  # noqa: BLE001 (the next file is another matter)
+        log(f"sent files: copy failed: {e!r}")
+
+
+def sent_sweep() -> None:
+    """Remove what a server stopped in mid-copy left behind."""
+    try:
+        sent_dir()
+        for p in SENT_DIR.glob(".copy-*"):
+            st = os.lstat(p)
+            if stat.S_ISREG(st.st_mode) and time.time() - st.st_mtime > 3600:
+                os.unlink(p)
+    except OSError:
+        pass
+
+
+def sent_keeper(news: bool) -> None:
+    """One copy after another, each in a thread of its own to walk away from:
+    a read off a mount that is gone may never return."""
+    if not news:
+        sent_sweep()
+    stuck: list[threading.Thread] = []
+    while True:
+        send, i = SENT_JOBS[news].get()
+        while len(stuck := [t for t in stuck if t.is_alive()]) >= SENT_STUCK_MAX:
+            time.sleep(1)
+        job = threading.Thread(target=sent_keep_one, args=(send, i, not news),
+                               daemon=True, name="sent-copy")
+        job.start()
+        job.join(SENT_COPY_S + 5)
+        if job.is_alive():
+            stuck.append(job)
+
+
+def sent_keep_all(sends) -> None:
+    """Have the files of `sends` copied, each asked for once: what was just sent
+    ahead, and older ones by a thread of their own, newest first. Threads that
+    do not outlive the server, so a restart never waits for a copy."""
+    for s in reversed(sends):
+        news = s["ts"] >= time.time() - SENT_FRESH_S
+        for i in range(len(s["files"])):
+            key = f'{s["id"]}/{i}'
+            if key in SENT_TRIED:
+                continue
+            SENT_TRIED.add(key)
+            if news not in SENT_JOBS:
+                SENT_JOBS[news] = queue.SimpleQueue()
+                threading.Thread(target=sent_keeper, args=(news,), daemon=True,
+                                 name="sent-keeper").start()
+            SENT_JOBS[news].put((s, i))
+
+
+def sent_now(q: dict, idx: dict, sends: dict) -> dict:
+    """Where to open one sent file: {"path", "state"}, the state "ok" for what
+    was sent, "changed" for an original that is no longer that, or "gone"."""
+    path, i = str(q.get("path") or ""), q.get("i")
+    copy = sent_copy(idx, f'{q.get("id")}/{i}')
+    kept = {"path": str(copy), "state": "ok"}
+    # `beside`: one that refers to the files next to it, so the original is
+    # better for as long as it is the same.
+    if copy and not q.get("beside"):
+        return kept
+    try:
+        st = os.stat(fs_path(path) or path)
+    except (FileNotFoundError, NotADirectoryError):
+        return kept if copy else {"path": path, "state": "gone"}
+    except (OSError, ValueError):
+        return kept if copy else {"path": path, "state": "ok"}
+    send = sends.get(q.get("id"))
+    if (send and isinstance(i, int) and 0 <= i < len(send["files"])
+            and not sent_unchanged(st, send["files"][i], send["ts"])):
+        return kept if copy else {"path": path, "state": "changed"}
+    return {"path": path, "state": "ok"}
+
+
+@app.post("/api/sent/files")
+def api_sent_files(body: dict = Body(...)) -> Response:
+    """Where to open each of the sent files asked about, one request for a
+    whole list of them: {"files": [{id, i, path, beside}]}, answered in order.
+
+    Asked side by side and within a listing's budget (fs_list_entries); a file
+    nothing was heard of in time is answered as if it were unchanged.
+    """
+    asked = body.get("files")
+    if not isinstance(asked, list) or not all(isinstance(q, dict) for q in asked):
+        return fs_error("bad_request", 400)
+    asked = asked[:2000]
+    idx, sends = sent_index_read(), {}
+    for log_ in list(SENT_LOGS.values()):
+        sends.update(dict(log_.sends))
+    futures = [_fs_stat_pool.submit(sent_now, q, idx, sends) for q in asked]
+    concurrent.futures.wait(futures, timeout=FS_LIST_STAT_BUDGET_S)
+    out = []
+    for q, fut in zip(asked, futures):
+        if fut.done() and not fut.exception():
+            out.append(fut.result())
+        else:
+            fut.cancel()
+            out.append({"path": str(q.get("path") or ""), "state": "ok"})
+    return no_store(JSONResponse({"files": out}))
+
+
 async def sent_loop() -> None:
     """Tell every attached client of the sends it has not heard of: all of
-    them right after it attaches, then each as it is made. Idle while nobody
-    is attached."""
+    them right after it attaches, then each as it is made (`live`). Idle while
+    nobody is attached."""
     global SENT_KICK
     SENT_KICK = asyncio.Event()
     while True:
@@ -13960,11 +14316,15 @@ async def sent_loop() -> None:
                 sends = await asyncio.to_thread(
                     sent_poll, {view: att.session for view, att in live.items()})
                 for view, att in live.items():
+                    if att.live:
+                        sent_keep_all(sends.get(view, ()))
                     fresh = [s for s in sends.get(view, ())
                              if s["id"] not in att.sent]
                     if att.live and fresh:
                         att.sent.update(s["id"] for s in fresh)
-                        att.notify(json.dumps({"type": "sent", "sends": fresh}))
+                        # Both clocks are this machine's.
+                        att.notify(json.dumps({"type": "sent", "sends": [
+                            {**s, "live": s["ts"] >= att.since} for s in fresh]}))
         except Exception as e:  # noqa: BLE001 (the loop outlives any tick)
             log(f"sent files error: {e!r}")
         try:

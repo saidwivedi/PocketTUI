@@ -49,7 +49,7 @@ let edgeSwipe = false;
     const go = armed && committed;
     reset(true);
     edgeSwipe = false;
-    if (go) closeTerminal();
+    if (go && !sentBack()) closeTerminal();
   };
   scr.addEventListener("touchend", finish, { passive: true });
   scr.addEventListener("touchcancel", finish, { passive: true });

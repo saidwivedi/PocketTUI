@@ -288,7 +288,8 @@ function linksOn(y) {
 // they are looked for instead: a known path laid out as pieces that start in
 // one column on rows that follow each other, and used up to its last character.
 
-// {text, path}: every way a sent file's path may be printed, and the path.
+// {text, path, x}: every way a sent file's path may be printed, the path, and
+// the send it is from (sentFiles, 53-sent-files.js).
 let sentSpellings = [];
 // The most rows one path is followed over.
 const SENT_MAX_ROWS = 16;
@@ -348,7 +349,7 @@ function sentLinksOn(y) {
         const got = sentPieces(rowAt, s.text, top, i);
         if (!got || got[got.length - 1].y < y) continue;
         for (const p of got) {
-          out.push({ path: s.path, sent: true, start: { x: p.from + 1, y: p.y },
+          out.push({ path: s.path, sent: s.x || true, start: { x: p.from + 1, y: p.y },
                      end: { x: p.to + 1, y: p.y } });
         }
       }
@@ -373,7 +374,7 @@ function linksAt(y) {
 // one meaning.
 function activateLink(link) {
   if (link.sent) {
-    sentExists(link.path).then((ok) => { if (ok) activateLink({ path: link.path }); });
+    sentReady(link.sent, wsKindOf(link.path)).then((path) => { if (path) activateLink({ path }); });
     return;
   }
   if (link.url) {

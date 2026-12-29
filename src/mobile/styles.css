@@ -1594,8 +1594,8 @@ html.term-open, body.term-open {
 .sent-strip::-webkit-scrollbar { display: none; }
 .sent-tile { flex: 0 0 auto; border-radius: 8px; }
 #sent-bar .file-slot { width: 44px; height: 44px; border-radius: 8px; background: var(--paper-rec); }
-/* A white page or plot on the bar's own near-white has no edge otherwise. */
-#sent-bar .file-slot.has-thumb::after {
+/* A white page or plot on the app's own near-white has no edge otherwise. */
+:is(#sent-bar, .sent-grid) .file-slot.has-thumb::after {
   content: ""; position: absolute; inset: 0;
   border: 1px solid var(--hair); border-radius: inherit;
 }
@@ -1612,6 +1612,62 @@ html.term-open, body.term-open {
 }
 #sent-bar .sent-get svg { width: 19px; height: 19px; }
 #sent-dismiss svg { width: 17px; height: 17px; }
+#sent-all { flex: 0 0 auto; height: 44px; margin-left: 6px; }
+#sent-all[hidden] { display: none; }
+#sent-all span {
+  display: block;
+  padding: 5px 10px;
+  border: 1px solid var(--hair-strong);
+  border-radius: 999px;
+  font-family: var(--sans);
+  font-size: 12.5px; font-weight: 500; line-height: 16px;
+  white-space: nowrap;
+}
+
+/* The folder key's pop-up: the app's dropdown, with two keys side by side. */
+#files-pop-scrim { display: none; position: fixed; inset: 0; z-index: 30; }
+#files-pop-scrim.show { display: block; }
+#files-pop {
+  display: none;
+  position: absolute;
+  grid-template-columns: 1fr 1fr;
+  width: 264px;
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--hair-strong);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(20, 16, 10, 0.28);
+  z-index: 31;
+}
+#files-pop.show { display: grid; }
+#files-pop button {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  min-height: 68px;
+  padding: 10px 4px;
+  border: none;
+  background: transparent;
+  color: var(--secondary);
+  font-family: var(--sans); font-size: 13px; font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-user-select: none; user-select: none;
+}
+#files-pop button + button { border-left: 1px solid var(--hair); }
+#files-pop button:active { background: var(--umber-tint); }
+#files-pop button[aria-disabled="true"] { opacity: 0.45; background: transparent; cursor: default; }
+.pop-ic { position: relative; display: block; }
+.pop-ic svg { display: block; width: 22px; height: 22px; }
+.pop-count {
+  position: absolute; left: 14px; top: -6px;
+  min-width: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--umber); color: var(--card);
+  font-size: 10.5px; font-weight: 600; line-height: 17px;
+  text-align: center;
+  box-shadow: 0 0 0 1.5px var(--card);
+}
+.pop-count:empty { display: none; }
 #sent-bar button:active { opacity: 0.6; }
 
 /* Retry hint for a take whose upload failed — a slim strip between the terminal
@@ -3388,6 +3444,62 @@ html.term-open, body.term-open {
 @media (max-width: 420px) {
   .sheet .usage-actions { flex-direction: column; }
 }
+/* The title stays and the list scrolls, to the sheet's own edges. On the phone
+   it rises from the key bar's top edge rather than the screen's (sentPlace,
+   53-sent-files.js): the clip takes off at the bottom what the slide has still
+   to bring up, so none of it crosses the bar. */
+#sheet-sent {
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  bottom: calc(100% - var(--bar-top, 100%));
+  max-height: var(--sent-max, 75vh);
+  padding: 18px 16px 0;
+  clip-path: inset(-40px 0 100% 0);
+  transition: transform 0.28s var(--ease-out), clip-path 0.28s var(--ease-out),
+              box-shadow 0.28s var(--ease-out);
+}
+#sheet-sent.show { clip-path: inset(-40px 0 0 0); }
+#sheet-sent h2 { flex: 0 0 auto; padding-right: 36px; }
+#btn-sent-close { position: absolute; top: 13px; right: 12px; }
+#sent-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 -16px;
+  padding: 0 16px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+#sent-list section { padding: 14px 0 12px; border-top: 1px solid var(--hair); }
+.sent-head { display: flex; align-items: baseline; gap: 10px; }
+.sent-when { flex: 0 0 auto; font-size: 12px; line-height: 19px; color: var(--tertiary); }
+.sent-said {
+  min-width: 0;
+  font-size: 14px; line-height: 19px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+/* The explorer's grid, on buttons. */
+.sent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: 2px;
+  margin: 4px -6px 0;
+}
+.sent-grid .file-tile { border: none; background: transparent; min-width: 0; padding: 8px 1px; }
+.sent-grid .file-tile .file-name { min-height: 0; font-size: 11px; }
+.sent-grid .file-tile:active:not(:disabled) { background: var(--umber-tint); }
+/* A picture to tell from its neighbours by, not an icon beside a name. */
+.sent-grid .file-slot { width: 64px; height: 64px; border-radius: 8px; background: var(--paper-rec); }
+.sent-grid .file-badge { bottom: 6px; }
+.sent-grid .file-tile.gone { cursor: default; }
+.sent-grid .file-tile.gone :is(.file-slot, .file-name) { opacity: 0.45; }
+.sent-grid .file-tile:has(.sent-state) .file-name { -webkit-line-clamp: 1; }
+.sent-state { margin-top: -6px; font-family: var(--sans); font-size: 11px; color: var(--tertiary); }
 /* .sheet .toggle-row's display: flex would otherwise outrank the attribute. */
 #report-log-row[hidden] { display: none; }
 #console-row[hidden] { display: none; }
@@ -4456,7 +4568,7 @@ html.term-open #dbg-panel { opacity: 0.85; }
 :is(#screen-files, #screen-files-2) :is(.dock-term, .dock-wrap) { display: none; }
 :is(#screen-files, #screen-files-2) .dock-vim { display: none; }
 /* Only ever a row of the more menu, which goes by its hidden attribute. */
-:is(#screen-files, #screen-files-2) .dock-hc-cmd { display: none; }
+:is(#screen-files, #screen-files-2) :is(.dock-hc-cmd, .dock-sent) { display: none; }
 /* A key with a word on it rather than a glyph, in the mode segment's type. */
 :is(#screen-files, #screen-files-2) .files-toolrow :is(.dock-wrap, .dock-vim) {
   width: auto;
@@ -7019,6 +7131,15 @@ html.term-open #dbg-panel { opacity: 0.85; }
   }
   /* The folder picker reads paths: wider than the form it replaces. */
   #sheet-new.picking { max-width: 560px; }
+  #sheet-sent {
+    max-width: 560px; max-height: 80vh;
+    bottom: auto;
+    padding: 22px 22px 0;
+    clip-path: none;
+    transition: transform 0.28s var(--ease-out), opacity 0.28s var(--ease-out);
+  }
+  #sheet-sent.show { clip-path: none; }
+  #sent-list { margin: 0 -22px; padding: 0 22px; }
 }
 
 /* ============================================================
