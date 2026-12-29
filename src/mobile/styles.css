@@ -3898,6 +3898,40 @@ html.term-open #dbg-panel { opacity: 0.85; }
 /* Hover deepens the scrim rather than lightening it: a pale wash would undo
    the contrast the resting state exists for. */
 .viewer .viewer-btn:hover { color: #f3ede0; background: rgba(12, 10, 7, 0.75); }
+/* One of a set (54-sent-paging.js): "3 / 12", level with the buttons, and the
+   neighbours, each in a box laid out like the viewer and a screen's width off. */
+.viewer.paged { overflow: hidden; }
+.viewer-count {
+  display: none;
+  position: absolute; z-index: 1;
+  top: calc(16px + var(--safe-top)); left: 14px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: rgba(12, 10, 7, 0.6);
+  color: rgba(243, 237, 224, 0.72);
+  font: 12.5px/24px var(--sans);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.viewer.paged .viewer-count { display: block; }
+.viewer .viewer-step { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .viewer.paged .viewer-step {
+    display: inline-flex;
+    position: absolute; z-index: 1;
+    top: 50%; margin-top: -22px;
+  }
+}
+#btn-viewer-prev { left: 10px; }
+#btn-viewer-next { right: 10px; }
+.viewer .viewer-step:disabled { opacity: 0.35; pointer-events: none; }
+.viewer-side {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  padding: inherit;
+  pointer-events: none;
+}
+.viewer .viewer-side video { display: block; }
 
 /* ============================================================
    FILE EXPLORER

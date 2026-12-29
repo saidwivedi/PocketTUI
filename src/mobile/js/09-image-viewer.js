@@ -6,7 +6,7 @@
 // gesture is expressed as "keep the point under the fingers under the fingers".
 // One call per <img>, the overlay's and each picture tab's of the workspace
 // (47-workspace.js), each with a zoom of its own. Answers reset(), back to the
-// fit size, and endedAt(), when its last gesture ended.
+// fit size, zoomed(), and endedAt(), when its last gesture ended.
 function bindZoom(img) {
   const MIN_SCALE = 1, MAX_SCALE = 6, TAP_SCALE = 2.5;
   let zoomScale = 1, zoomX = 0, zoomY = 0;
@@ -174,6 +174,7 @@ function bindZoom(img) {
       img.style.transition = "";
       img.style.transform = "";
     },
+    zoomed: () => zoomScale > MIN_SCALE,
     endedAt: () => gestureEndedAt,
   };
 }

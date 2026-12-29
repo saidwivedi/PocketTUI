@@ -2028,6 +2028,11 @@
     <button class="icon-btn viewer-btn" type="button" id="btn-viewer-download" aria-label="Download this file"><svg><use href="#i-download"/></svg></button>
     <button class="icon-btn viewer-btn viewer-close" type="button" id="btn-viewer-close" aria-label="Close image">&times;</button>
   </div>
+  <!-- One of the files Claude sent, among the others (54-sent-paging.js): its
+       place, and beside a real pointer the way to the next. -->
+  <span class="viewer-count" id="viewer-count" role="status"></span>
+  <button class="icon-btn viewer-btn viewer-step" type="button" id="btn-viewer-prev" aria-label="Previous" title="Previous"><svg><use href="#i-m-chev-left"/></svg></button>
+  <button class="icon-btn viewer-btn viewer-step" type="button" id="btn-viewer-next" aria-label="Next" title="Next"><svg><use href="#i-m-chev-right"/></svg></button>
   <img id="viewer-img" alt="">
   <video id="viewer-video" controls playsinline preload="metadata"></video>
   <!-- The PDF, drawn by the browser's own reader. Not sandboxed: the sandbox

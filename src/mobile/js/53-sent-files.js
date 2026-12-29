@@ -146,7 +146,7 @@ async function sentOpen(x) {
   if (sentSheetOn() && kind !== "file" && (at || kind === "reader")) showSheet(false);
   if (kind === "file") downloadFile(path, baseName(path), x.f.size);
   else if (at) at.openTab(path);
-  else if (kind === "media" || kind === "mesh") showImage(path);
+  else if (kind === "media" || kind === "mesh") showImage(path, sentPager(x));
   else if (kind === "pdf") filesActive().openPdf(path);
   else if (kind === "html") filesActive().openRendered(path);
   else openPathInExplorer(path);
@@ -589,11 +589,12 @@ function sentShut() {
   if (sentSheetOn()) showSheet(false);
 }
 
-// A back while the pop-up or the sheet is up is theirs, not the terminal's
-// under them. True when it was, one layer a time: a file opened from the sheet
-// closes back to it.
+// A back while the pop-up, the sheet or a file opened from here is up is
+// theirs, not the terminal's under them. True when it was, one layer a time: a
+// file opened from the sheet closes back to it.
 function sentBack() {
   if (sentPopOn()) { sentPopShow(false); return true; }
+  if (viewerPager) { hideImage(); return true; }
   if (!sentSheetOn()) return false;
   if ($("viewer").classList.contains("show")) hideImage();
   else showSheet(false);

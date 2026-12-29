@@ -1852,6 +1852,82 @@ console.log(JSON.stringify(got));
                    "toldAfter": 2}
 
 
+def test_the_viewer_pages_through_the_sent_pictures(doc, tmp_path):
+    """In the bar's order, without what the viewer does not draw; one that is
+    gone is passed over, and the ends hold."""
+    out = _node_json(tmp_path, "pager.mjs", "\n".join(_js_chunk(doc, h) for h in (
+        "function sentPager(", "function pagerLook(", "async function pagerFind(",
+        "async function pagerStep(")) + """
+const ids = ["b", "clip", "notes", "gone", "gone2", "a"], of = (id, g) => ({ id, f: { path: "/x/" + id } });
+const all = ids.map((id) => of(id)), sentId = (x) => x.id, sentList = () => [], sentStripFiles = () => all;
+const sentKind = (p) => (/notes/.test(p) ? "text" : /model/.test(p) ? "mesh" : "media");
+const sentAt = new Map(), sentSync = () => { got.synced = (got.synced || 0) + 1; }, pagerSync = () => {}, pagerFill = () => {};
+const asked = [], sentWhere = async (files) => { asked.push(files.map((x) => x.id)); await null;
+  return files.map((x) => ({ path: "/copy/" + x.id, state: /gone/.test(x.id) ? "gone" : "ok" })); };
+let viewerPager = null, sprung = 0;
+const $ = () => ({ clientWidth: 400 }), PAGER_MS = 0;
+const pagerSettle = (p) => { const d = p.done; p.done = null; if (d) d(); };
+const pagerSpring = () => { sprung++; };
+const pagerGlide = (p, to, ms, done) => { p.done = done; };
+const seen = [], pagerLand = (p, dir) => { seen.push(p.side[dir].path); p.at += dir; p.side = {}; pagerLook(p); };
+const open = (x) => { viewerPager = Object.assign(sentPager(x), { side: {}, run: 0 }); pagerLook(viewerPager); return viewerPager; };
+const got = { names: sentPager(all[1]).items.map((x) => x.id), at: sentPager(all[1]).at,
+              model: sentPager(of("model")).items.length, other: sentPager(of("z")).items.map((x) => x.id) };
+const p = open(all[0]);
+// Asked for faster than anything is found.
+await Promise.all([pagerStep(1), pagerStep(1), pagerStep(1)]);
+await pagerStep(1); pagerSettle(p);
+Object.assign(got, { seen, left: p.items.map((x) => x.id), end: p.at, sprung, asked });
+await p.found; await pagerStep(-1); pagerSettle(p); got.back = seen.at(-1);
+const q = open(all[0]); viewerPager = null; await q.found; got.closed = Object.keys(q.side).length;
+console.log(JSON.stringify(got));
+""")
+    assert out["names"] == ["b", "clip", "gone", "gone2", "a"] and out["at"] == 1
+    assert out["model"] == 1 and out["other"] == ["z"]
+    assert out["seen"][:2] == ["/copy/clip", "/copy/a"] and out["left"] == ["b", "clip", "a"]
+    assert out["end"] == 2 and out["sprung"] >= 1 and out["back"] == "/copy/clip"
+    assert out["asked"][0] == ["clip"] and all(len(a) <= 2 for a in out["asked"])
+    assert out["closed"] == 0
+
+
+def test_what_a_touch_on_a_sent_picture_does(doc, tmp_path):
+    out = _node_json(tmp_path, "touch.mjs", "\n".join(_js_chunk(doc, h) for h in (
+        "function pagerTapped(", "function pagerDrag(", "function pagerFar(")) + """
+const PAGER_TAP_MS = 60;
+let viewerPager = null, touch = true, zoomed = false, ended = 0, went = [];
+const nodes = { viewer: { getBoundingClientRect: () => ({ left: 0, width: 390 }) }, "viewer-img": {}, "viewer-video": {} };
+const $ = (id) => nodes[id], touchOnly = () => touch, pagerStep = (d) => went.push(d);
+const viewerZoom = { zoomed: () => zoomed, endedAt: () => ended };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const tap = async (x, on = "viewer", n = 3, swiped = 0) => {
+  viewerPager = { items: Array(n), swiped, tap: null }; went = [];
+  const took = pagerTapped({ clientX: x, target: nodes[on] }), at = went.length;
+  if (on === "viewer-img") await wait(PAGER_TAP_MS + 30);
+  return [took, at, went[0] || 0];
+};
+const got = { left: await tap(20), middle: await tap(195), right: await tap(380),
+              picture: await tap(380, "viewer-img"), video: await tap(380, "viewer-video"),
+              alone: await tap(380, "viewer", 1), swiped: await tap(195, "viewer", 3, Date.now()) };
+setTimeout(() => { ended = Date.now(); }, 20);
+got.double = await tap(380, "viewer-img"); ended = 0;
+zoomed = true; got.zoomed = await tap(380); zoomed = false;
+touch = false; got.mouse = await tap(380);
+viewerPager = null; got.none = pagerTapped({ clientX: 380, target: nodes.viewer });
+const edge = { edge: true, pages: true }, mid = { edge: false, pages: true }, line = { edge: false, pages: false };
+got.drags = [pagerDrag(edge, 9, 2), pagerDrag(edge, -9, 2), pagerDrag(mid, 9, 2), pagerDrag(mid, 5, 9), pagerDrag(line, 9, 2)];
+got.far = [pagerFar(-100, 0, 390), pagerFar(-60, 0, 390), pagerFar(-60, -0.6, 390), pagerFar(-60, 0.6, 390), pagerFar(-20, -2, 390)];
+console.log(JSON.stringify(got));
+""")
+    assert out == {
+        "left": [True, 1, -1], "middle": [False, 0, 0], "right": [True, 1, 1],
+        # On the picture only once it cannot be a double tap any more.
+        "picture": [True, 0, 1], "double": [True, 0, 0],
+        "video": [False, 0, 0], "alone": [False, 0, 0], "swiped": [True, 0, 0],
+        "zoomed": [False, 0, 0], "mouse": [False, 0, 0], "none": False,
+        "drags": ["back", None, "page", None, None],
+        "far": [True, False, True, False, False]}
+
+
 def test_the_files_key_shows_what_it_does(doc, tmp_path):
     """A picture where it asks which files; the folder, and straight to the
     explorer, in the pill, in the demo and on a server without the sends."""
@@ -3172,7 +3248,7 @@ USAGE_HOOKS = (
     ("function openSettings(firstRun, tab) {", "settings"),
     ("async function openReader(path) {", "reader"),
     ("async function openEditor(path, opts) {", "editor"),
-    ("function showImage(path) {", "viewer"),
+    ("function showImage(path, pager = null) {", "viewer"),
     ("async function openPdf(path) {", "viewer"),
     ("function openSearch() {", "search"),
     ("async function createAndOpenSession(base, exact, start) {", "newsess"),

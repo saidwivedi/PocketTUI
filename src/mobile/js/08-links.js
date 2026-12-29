@@ -571,6 +571,9 @@ function viewerKind(path) {
 // path rather than the src is the identity: every open mints its own signed
 // URL, so two views of one file never carry the same string.
 let viewerPath = "";
+// The set the file is one of, when there is one to page through
+// (54-sent-paging.js).
+let viewerPager = null;
 let viewerFill = 0;
 // The model on show (meshMount's handle) and the open still loading one,
 // which putting the overlay away abandons.
@@ -732,12 +735,18 @@ async function pdfFrameOpen(path, make, put, live) {
   return { h };
 }
 
-function showImage(path) {
+function showImage(path, pager = null) {
+  // Going on to the next of a set is not another opening.
+  const paged = !!pager && pager === viewerPager;
   // Beside a terminal the docked explorer has it, as a tab of its workspace
   // (filesTabPane, 28-file-explorer.js).
-  const at = filesTabPane();
+  const at = paged ? null : filesTabPane();
   if (at) { at.openTab(path); return; }
-  usageCount("viewer");
+  if (!paged) {
+    usageCount("viewer");
+    viewerOpenedAt = Date.now();
+    pagerStop();
+  }
   const kind = viewerKind(path);
   // Re-opening the same path (mouse users get both the link and the tap path)
   // would otherwise reload and re-decode it.
@@ -749,7 +758,6 @@ function showImage(path) {
   if (fresh || kind !== "mesh") dropMesh();
   const img = $("viewer-img"), video = $("viewer-video"), frame = $("viewer-frame");
   viewerPath = path;
-  viewerOpenedAt = Date.now();
   viewerZoom.reset();
   const on = kind === "video" ? video : kind === "pdf" ? frame : kind === "mesh" ? null : img;
   // The two that are not showing go away empty: a video left with a src keeps
@@ -772,6 +780,7 @@ function showImage(path) {
   $("viewer").classList.toggle("pdf", kind === "pdf");
   $("viewer-name").textContent = kind === "pdf" ? baseName(path) : "";
   $("viewer").classList.add("show");
+  if (pager && !paged) pagerStart(pager);
   if (fresh) fillViewer(path, kind);
 }
 
@@ -796,7 +805,8 @@ async function fillViewer(path, kind) {
     return;
   }
   const fail = () => {
-    hideImage();
+    // One of a set that will not load is no reason to put the others away.
+    if (viewerPager && viewerPager.items.length > 1) pagerShown(); else hideImage();
     toast(kind === "video" ? "Couldn't load video"
           : kind === "pdf" ? "Couldn't load PDF" : "Couldn't load image");
   };
@@ -814,8 +824,11 @@ async function fillViewer(path, kind) {
     viewerPdf = got.h;
     return;
   }
-  let url;
-  try {
+  // Loaded ahead, if it is one of a set.
+  const ahead = viewerPager && viewerPager.loads.get(path);
+  let url = ahead ? await ahead.got : "";
+  if (fill !== viewerFill) return;
+  if (!url) try {
     const r = await fetch(apiURL("api/file_link?path=" + encodeURIComponent(path)),
                           { cache: "no-store", headers: authHeaders() });
     // rejectToken() says what happened and asks for the code, so no toast here.
@@ -829,12 +842,14 @@ async function fillViewer(path, kind) {
   if (fill !== viewerFill) return;
   const el = kind === "video" ? $("viewer-video") : $("viewer-img");
   el.onerror = fail;
+  if (viewerPager) el.addEventListener(kind === "video" ? "loadedmetadata" : "load", pagerShown, { once: true });
   el.src = url;
 }
 
 function hideImage() {
   $("viewer").classList.remove("show");
   viewerPath = "";
+  pagerStop();
   // Anything still on its way to the overlay is no longer wanted.
   viewerFill++;
   viewerZoom.reset();
@@ -862,7 +877,7 @@ function hideImage() {
 // reader would be back on the first page. An empty frame takes the id for
 // whatever the overlay shows next.
 function viewerStash() {
-  const s = { path: viewerPath };
+  const s = { path: viewerPath, pager: viewerPager };
   if (viewerPdf) {
     const frame = viewerPdf.frame;
     const fresh = frame.cloneNode(false);
@@ -887,7 +902,7 @@ function viewerRestore(s) {
     viewerPdf = s.pdf;
     viewerPath = s.path;
   }
-  showImage(s.path);
+  showImage(s.path, s.pager);
 }
 
 // A record that will never be restored lets its parked frame go.
@@ -921,6 +936,7 @@ $("viewer").addEventListener("click", (e) => {
   // A model is turned by dragging it, and a drag ends in a click; its stage
   // covers the overlay, so the buttons are its way out.
   if (e.target.closest("#viewer-mesh")) return;
+  if (e.target.closest(".viewer-step") || pagerTapped(e)) return;
   if (e.target !== $("viewer-img") && e.target !== $("viewer-video")
       && e.target !== $("viewer-frame")) hideImage();
 });
