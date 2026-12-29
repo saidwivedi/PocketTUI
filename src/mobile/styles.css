@@ -1543,8 +1543,17 @@ html.term-open, body.term-open {
   backdrop-filter: saturate(1.4) blur(14px);
   -webkit-backdrop-filter: saturate(1.4) blur(14px);
   border-top: 1px solid var(--hair);
+  /* Raised off the terminal, along that edge only: not onto the message box
+     under it, nor what is beside the terminal on a wide screen. The spread is
+     what keeps it even out to both ends; the offset takes it back at the top. */
+  box-shadow: 0 2px 3px 3px rgba(20, 16, 10, 0.07), 0 14px 18px 18px rgba(20, 16, 10, 0.08);
+  clip-path: inset(-24px 0 0);
   overflow: hidden;
   z-index: 20;
+}
+/* Where a shadow hardly shows, the edge catches the light instead. */
+:root[data-theme="dark"] #sent-bar {
+  border-top-color: color-mix(in srgb, var(--ink) 20%, var(--card));
 }
 #sent-bar.show { display: flex; }
 /* The content slides, not the bar: the terminal is resized once, up front. */
