@@ -361,6 +361,7 @@ function openDemo(name) {
   syncReportEntry();
   // The globe key is offered in the demo, whose browser pane is its own.
   syncBrowseCap();
+  syncFilesKey();
   openTerminal(name || DEMO_SESSION);
 }
 

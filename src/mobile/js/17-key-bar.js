@@ -45,9 +45,9 @@ const KEYS = [
     cls: "k-compose", aria: "Show or hide the message bar" },
   // The terminal's way into the file explorer, at the pane's own cwd.
   // Collapsed-row only, so the expanded grid's hand-placed columns stay as
-  // they are — arrow work and file browsing are different errands anyway.
-  { icon: "i-folder", files: true, narrow: true, only: "collapsed",
-    cls: "k-files", aria: "Browse files in the session's folder" },
+  // they are — arrow work and file browsing are different errands anyway. On
+  // the docked bar it is a picture where it asks which files (dressFilesKey).
+  { icon: "i-folder", files: true, narrow: true, only: "collapsed", cls: "k-files" },
   // Touch only (see buildKeybar()): shows or hides the custom rows under the
   // bar (setCustomPanel), and stays in its place while they are open.
   { icon: "i-bolt", customs: true, narrow: true, cls: "k-custom", aria: "Show custom keys" },
@@ -74,6 +74,16 @@ const KEYS = [
     cls: "k-report", aria: "Report a problem", title: "Report a problem" },
   { icon: "i-close", collapse: true, narrow: true, cls: "k-close", only: "expanded", aria: "Hide arrow keys" },
 ];
+
+// Whether the files key asks which files are meant (filesKeyAsks,
+// 53-sent-files.js), written by syncFilesKey: the first build of the bar runs
+// before a capability can be asked for.
+let filesKeyAsking = false;
+function dressFilesKey(b) {
+  b.replaceChildren(svgIcon(filesKeyAsking ? "i-image" : "i-folder"));
+  b.setAttribute("aria-label", filesKeyAsking ? "Files: sent by Claude, or the file browser"
+                                              : "Browse files in the session's folder");
+}
 
 // Session-only, deliberately not persisted. Expanding is a per-task gesture — you
 // open the arrows to move through a file and want the row back for the height as

@@ -1817,6 +1817,30 @@ console.log(JSON.stringify({ got, gone, unmeasured }));
     assert out["gone"] == [True, False, False] and out["unmeasured"] == [True, True]
 
 
+def test_the_files_key_shows_what_it_does(doc, tmp_path):
+    """A picture where it asks which files; the folder, and straight to the
+    explorer, in the pill, in the demo and on a server without the sends."""
+    out = _node_json(tmp_path, "key.mjs", "\n".join(
+        [re.search(r"\n(let filesKeyAsking\b[^\n]*)", doc).group(1)]
+        + [_js_chunk(doc, h) for h in ("function dressFilesKey(", "function filesKeyAsks(",
+                                       "function syncFilesKey(", "function filesKeyPressed(")]) + """
+let demoMode = false, caps = null, icon = "", did = "";
+const pillQuery = { matches: false }, svgIcon = (n) => n, hasCapStrict = (n) => !!caps && !!caps[n];
+const key = { replaceChildren: (i) => { icon = i; }, setAttribute: (k, v) => { key[k] = v; } };
+const $ = () => ({ querySelector: () => key });
+const openFilesAtCwd = () => { did = "explorer"; }, sentPopShow = () => { did = "asks"; };
+const sentPopOn = () => false, sentSheetOn = () => false, sentPopFill = () => {}, sentPlace = () => {};
+dressFilesKey(key);
+const got = [];
+const now = () => { syncFilesKey(); filesKeyPressed(); got.push([icon, did, /Claude/.test(key["aria-label"])]); };
+now(); caps = { sent_files: true }; now(); pillQuery.matches = true; now(); pillQuery.matches = false; now();
+demoMode = true; now(); demoMode = false; caps = {}; now();
+console.log(JSON.stringify(got));
+""")
+    asks, opens = ["i-image", "asks", True], ["i-folder", "explorer", False]
+    assert out == [opens, asks, opens, asks, opens, opens]
+
+
 def test_a_tap_on_a_sent_file_is_dropped_once_the_session_changed(doc, tmp_path):
     out = _node_json(tmp_path, "tap.mjs", _sent_js(doc) + """
 let sentKey = "p a", leave = false;

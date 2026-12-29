@@ -1799,6 +1799,7 @@ function buildKeybar() {
     // reaching into that binding's dead zone throws before the rest of the
     // script has been initialised.
     if (k.browser) b.classList.toggle("show", !$("btn-browser").hidden);
+    if (k.files) dressFilesKey(b);
     if (k.customs) {
       b.classList.toggle("new-dot", !cfg.customKeysSeen);
       b.classList.toggle("announce", !!$("ck-callout"));

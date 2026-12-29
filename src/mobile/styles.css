@@ -1621,7 +1621,7 @@ html.term-open, body.term-open {
 #sent-get svg { width: 19px; height: 19px; }
 #sent-dismiss svg { width: 17px; height: 17px; }
 
-/* The folder key's pop-up: a row the key bar has grown, in its own classes but
+/* The files key's pop-up: a row the key bar has grown, in its own classes but
    over the terminal, so that nothing is resized. It covers the bar's hairline
    and, 52px high, the message box's line exactly: any less leaves a sliver of
    it, and a second hairline, above. A key and its padding are 44px or more. */
@@ -1960,7 +1960,7 @@ html.term-open, body.term-open {
 /* The add-row + once the rows are at their cap. */
 .keybar .k-row.off { opacity: 0.4; }
 .keybar .k-row.off:active { transform: none; background: var(--card-2); }
-/* The bolt, or the folder key, while its row is open: pressed, in the accent,
+/* The bolt, or the files key, while its row is open: pressed, in the accent,
    but not the solid fill an armed modifier wears. */
 .keybar button:is(.k-custom, .k-files).on {
   background: var(--umber-soft);

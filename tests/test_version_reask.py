@@ -73,7 +73,7 @@ for (const f of ["syncVersionRow", "syncGitCap", "syncSearchCap", "syncComposeAt
                  "syncRestoreCard", "learnProfileHost", "renderSessions", "noteRestorable",
                  "noteActiveVerdict", "syncReportEntry", "featuresFirstListHint",
                  "updateProfile", "syncProfileSwitcher", "syncProfilePick",
-                 "syncConnectionName", "clearTimeout"]) globalThis[f] = () => {};
+                 "syncConnectionName", "syncFilesKey", "clearTimeout"]) globalThis[f] = () => {};
 let demoMode = false, paired = true, profileGen = 0, sessListGen = 0, sessDrag = null;
 let sessionsEverLoaded = false;
 const cfg = { newAgent: "", newSkip: false };

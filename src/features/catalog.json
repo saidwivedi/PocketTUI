@@ -960,7 +960,7 @@
   "group": "Files and code",
   "title": "Browse your computer's files",
   "outcome": "Browse your computer's folders, starting at the folder your terminal is in, or where you left off in that session.",
-  "where": "Folder key inside a session (in the key bar on a phone, the key pill on a laptop)",
+  "where": "Inside a session: the picture key in the key bar, then File browser, on a phone; the folder key in the key pill on a laptop",
   "surface": "both",
   "gates": [],
   "needs": "fs",

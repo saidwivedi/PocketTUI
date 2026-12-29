@@ -47,6 +47,7 @@ function demoStop() {
   demoMode = false;
   syncReportEntry();
   syncBrowseCap();
+  syncFilesKey();
   $("demo-badge").classList.remove("show");
 }
 

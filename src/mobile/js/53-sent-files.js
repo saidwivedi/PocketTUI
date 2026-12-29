@@ -409,12 +409,12 @@ const SENT_HINT_KEY = "pockettui_sent_hint_seen";
       localStorage.setItem(SENT_HINT_KEY, "1");
     } catch (e) { return; }
     toast(pillQuery.matches ? "Still in Sent by Claude, in the explorer's menu"
-                            : "Still in Sent by Claude, under the folder key", 4000);
+                            : "Still in Sent by Claude, under the picture key", 4000);
   });
 })();
 
 // ---- everything sent in the session ------------------------------------------
-// Opened by the folder key's pop-up below and the docked explorer's more menu.
+// Opened by the files key's pop-up below and the docked explorer's more menu.
 
 let sentSheetThumbs = null;    // those of the fill on screen (sentLazy)
 function sentSheetOn() { return $("sheet-sent").classList.contains("show"); }
@@ -462,16 +462,28 @@ function sentSheetFill() {
   box.scrollTop = top;
 }
 
-// ---- the folder key's pop-up ---------------------------------------------------
-// The docked key bar's folder key asks which files: the ones Claude sent, or
-// the explorer. The pill's key, beside a real pointer, opens the explorer as it
-// always has (that pane's more menu has the sheet), and so does the bar's where
-// there is no answer to be had from the server.
+// ---- the files key's pop-up ----------------------------------------------------
+// The docked key bar's files key, a picture there, asks which files: the ones
+// Claude sent, or the explorer. The pill's key, beside a real pointer, opens
+// the explorer as it always has (that pane's more menu has the sheet), and so
+// does the bar's where there is no answer to be had from the server. Both of
+// those keep the folder.
+
+function filesKeyAsks() {
+  return !pillQuery.matches && !demoMode && hasCapStrict("sent_files");
+}
+function syncFilesKey() {
+  if (filesKeyAsking === filesKeyAsks()) return;
+  filesKeyAsking = !filesKeyAsking;
+  const b = $("keybar").querySelector(".k-files");
+  if (b) dressFilesKey(b);
+}
+pillQuery.addEventListener("change", syncFilesKey);
 
 function sentPopOn() { return $("files-pop").classList.contains("show"); }
 
 function filesKeyPressed() {
-  if (pillQuery.matches || demoMode || !hasCapStrict("sent_files")) { openFilesAtCwd(); return; }
+  if (!filesKeyAsks()) { openFilesAtCwd(); return; }
   if (sentPopOn()) { sentPopShow(false); return; }
   sentPopFill();
   sentPopShow(true);

@@ -153,6 +153,7 @@ async function askServerVersion() {
   syncScCap();
   syncThumbsCap();
   syncBrowseCap();
+  syncFilesKey();
   // A New-session sheet opened before the answer came is still the name-only
   // form; it takes its Folder and Start with rows now, around whatever has
   // been typed into the name field.
@@ -207,8 +208,10 @@ function versionResetForProfile() {
   // The browser pane's two entry points are gated on a capability that is now
   // unknown again, and an unknown server has none (hasCapStrict).
   syncBrowseCap();
-  // So is the history key's (50-source-control.js).
+  // So is the history key's (50-source-control.js), and what the files key
+  // does (53-sent-files.js).
   syncScCap();
+  syncFilesKey();
 }
 
 // A computer says its own name, and the profile keeps it: "mac-mini" reads
