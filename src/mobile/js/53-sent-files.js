@@ -238,7 +238,8 @@ function sentSync() {
   });
   sentSpellings = [...said.values()];
   for (const k of document.querySelectorAll(".dock-sent")) k.hidden = !list.length;
-  if (sentSheetOn()) sentSheetFill();
+  if (sentPull) sentPull.stale = true;   // the finger is on what is in it
+  else if (sentSheetOn()) sentSheetFill();
   if (sentPopOn()) sentPopFill();
 
   if (last && !sentTried.has(last.id)) {
@@ -430,7 +431,7 @@ const SENT_HINT_KEY = "pockettui_sent_hint_seen";
     if (!e.deltaX) strip.scrollLeft += e.deltaY * (e.deltaMode ? 20 : 1);
   }, { passive: true });
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(sentMore).observe(strip);
-  $("sent-max").addEventListener("click", sentSheetOpen);
+  $("sent-max").addEventListener("click", () => sentSheetOpen());
   $("sent-dismiss").addEventListener("click", () => {
     const list = sentList();
     sentAsked = false;
@@ -446,17 +447,42 @@ const SENT_HINT_KEY = "pockettui_sent_hint_seen";
 })();
 
 // ---- everything sent in the session ------------------------------------------
-// Opened by the bar's maximize key, the files key's pop-up below and the docked
-// explorer's more menu.
+// Opened from the bar, by its maximize key or a swipe up (55-sent-pull.js), and
+// where that is no way to it by "Media by agents".
 
 let sentSheetThumbs = null;    // those of the fill on screen (sentLazy)
 function sentSheetOn() { return $("sheet-sent").classList.contains("show"); }
 
-function sentSheetOpen() {
+// "Media by agents", in the files key's pop-up below and the docked explorer's
+// more menu: the bar, and the sheet if that is up already or has no room.
+function sentMediaOpen() {
+  if (!$("sent-bar").classList.contains("show")) {
+    const was = sentAsked;
+    if (sentBring()) return;
+    sentAsked = was;
+    sentSync();
+  }
+  sentSheetOpen();
+}
+
+// The bar asked for by hand. True once it is there.
+function sentBring() {
+  const list = sentList();
+  sentAsked = true;
+  sentSync();
+  if (!$("sent-bar").classList.contains("show")) return false;
+  sentUnhush(list[list.length - 1]);
+  return true;
+}
+
+// `filled`: a swipe has brought it up already.
+function sentSheetOpen(filled) {
   // The list wants the keyboard's room; a draft stays in its box.
   if (touchOnly() && document.activeElement) document.activeElement.blur();
-  sentSheetFill();
-  $("sent-list").scrollTop = 0;
+  if (!filled) {
+    sentSheetFill();
+    $("sent-list").scrollTop = 0;
+  }
   sentPlace();
   showSheet(true, "sheet-sent");
   sentRecheck();
@@ -464,12 +490,8 @@ function sentSheetOpen() {
 
 // The sheet put away into the bar, whatever had taken that down.
 function sentSheetMin() {
-  const list = sentList();
-  sentAsked = true;
-  if (list.length) sentUnhush(list[list.length - 1]);
   showSheet(false);
-  sentSync();
-  if ($("sent-bar").classList.contains("show")) return;
+  if (sentBring()) return;
   toast(sentUp ? "No room for the pictures here. They show once there is."
                : "None of these files is there any more", 3200);
 }
@@ -603,7 +625,7 @@ function sentPlace() {
   scrim.addEventListener("click", () => sentPopShow(false));
   $("btn-pop-sent").addEventListener("click", () => {
     if ($("btn-pop-sent").getAttribute("aria-disabled") === "true") return;
-    sentSheetOpen();
+    sentMediaOpen();
     sentPopShow(false);
   });
   $("btn-pop-files").addEventListener("click", () => { sentPopShow(false); openFilesAtCwd(); });
@@ -621,6 +643,7 @@ function sentPlace() {
 // The session on screen is going: nothing of its files stays up over the next.
 function sentShut() {
   if (sentPopOn()) sentPopShow(false);
+  sentPullEnd();
   if (sentSheetOn()) showSheet(false);
 }
 

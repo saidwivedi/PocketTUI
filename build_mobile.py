@@ -119,6 +119,7 @@ JS_FRAGMENTS = (
     "52-custom-keys.js",
     "53-sent-files.js",
     "54-sent-paging.js",
+    "55-sent-pull.js",
     "27-boot.js",
 )
 

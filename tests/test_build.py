@@ -1823,12 +1823,13 @@ def test_minimizing_the_sheet_brings_the_bar_back(doc, tmp_path):
     out = _node_json(tmp_path, "min.mjs", "\n".join(_js_chunk(doc, h) for h in (
         "const SENT_FRESH_MS", "const SENT_QUIET_KEY", "const SENT_QUIET_MAX",
         "function sentQuiet(", "function sentHush(", "function sentUnhush(",
-        "function sentWanted(", "function sentSheetMin(")) + """
+        "function sentWanted(", "function sentBring(", "function sentMediaOpen(",
+        "function sentSheetMin(")) + """
 const kept = {}, localStorage = { getItem: (k) => kept[k], setItem: (k, v) => { kept[k] = v; } };
 let sentAsked = false, sentUp = false, room = true, sheet = true, told = 0, hours = 1, files = [{ s: { live: true } }];
 const list = [], sentList = () => list, sentAt = new Map(), sentId = () => "";
 const sentSync = () => { sentUp = sentWanted(list.at(-1), files); };
-const showSheet = (on) => { sheet = on; }, toast = () => { told++; };
+const showSheet = (on) => { sheet = on; }, sentSheetOpen = () => { sheet = true; }, toast = () => { told++; };
 const $ = () => ({ classList: { contains: () => sentUp && room } });
 const send = (id) => { list.push({ id, ts: Date.now() / 1000 - hours * 3600 }); };
 const cross = () => { sentAsked = false; sentHush(list.at(-1)); sentSync(); };
@@ -1842,6 +1843,11 @@ list.length = 0; hours = 30; send("2"); reload(); up("old"); sentSheetMin(); sen
 cross(); up("old, cross"); sentSheetMin(); reload(); up("old, reloaded");
 got.told = told; room = false; sentSheetMin(); up("no room"); files = []; sentSheetMin(); up("all gone");
 got.toldAfter = told;
+// "Media by agents": the bar, or the sheet where the bar is up or has no room.
+const media = (k) => { sheet = false; sentMediaOpen(); got[k] = [sentUp && room, sheet]; };
+room = true; files = [{ s: { live: true } }]; list.length = 0; hours = 1; send("3"); reload();
+media("up"); cross(); media("crossed"); hours = 30; send("4"); reload(); media("day old");
+room = false; reload(); media("nowhere"); got.asked = sentAsked;
 console.log(JSON.stringify(got));
 """)
     assert out == {"sent": True, "cross": False, "the sheet's own cross": False,
@@ -1849,7 +1855,8 @@ console.log(JSON.stringify(got));
                    "cross again": False, "and reloaded": False,
                    "old": False, "old, minimized": True, "old, cross": False,
                    "old, reloaded": False, "told": 0, "no room": True, "all gone": False,
-                   "toldAfter": 2}
+                   "toldAfter": 2, "up": [True, True], "crossed": [True, False],
+                   "day old": [True, False], "nowhere": [False, True], "asked": False}
 
 
 def test_the_viewer_pages_through_the_sent_pictures(doc, tmp_path):
@@ -1976,6 +1983,24 @@ for (const [name, how] of [["workspace", []], ["viewer", [false]]]) {
 console.log(JSON.stringify(got));
 """)
     assert out == {"workspace": [True, True, True, False], "viewer": [False, True, True, False]}
+
+
+def test_a_swipe_on_the_sent_bar_or_its_sheet(doc, tmp_path):
+    """Up on the one, down on the other; sideways is the scrolling of what is
+    under the finger. A third of the way or a flick goes through."""
+    out = _node_json(tmp_path, "pull.mjs", _js_chunk(doc, "function sentPulls(")
+                     + _js_chunk(doc, "function sentPulled(") + """
+console.log(JSON.stringify({
+  is: [sentPulls(true, 2, -6), sentPulls(true, 3, -9), sentPulls(true, 3, 9), sentPulls(true, 9, -3),
+       sentPulls(false, 0, 9), sentPulls(false, 0, -9), sentPulls(false, -9, 4)],
+  far: [sentPulled(140, 0, 400), sentPulled(120, 0, 400), sentPulled(30, 0.6, 400), sentPulled(20, 0.6, 400),
+        sentPulled(200, -0.6, 400)] }));
+""")
+    assert out == {"is": [None, True, False, False, True, False, False],
+                   "far": [True, False, True, False, False]}
+    for sel in ("#sent-bar {", "#sent-strip {"):
+        css = doc[doc.index("\n" + sel):]
+        assert "touch-action: pan-x" in css[:css.index("}")]
 
 
 def test_a_reply_in_the_sheet_reads_time_files_caption(doc, tmp_path):

@@ -361,7 +361,7 @@ function sideWireBar(root) {
     btn.addEventListener("click", sideSwap);
   }
   for (const btn of root.querySelectorAll(".dock-sent")) {
-    btn.addEventListener("click", () => sentSheetOpen());
+    btn.addEventListener("click", sentMediaOpen);
   }
   for (const btn of root.querySelectorAll(".dock-split")) {
     btn.addEventListener("click", () => {
