@@ -1724,6 +1724,43 @@ console.log(JSON.stringify(sentFiles(list).map((x) => [x.s.id, x.i, x.f.path])))
     assert out == [["2", 0, "/a"], ["3", 0, "/a"], ["4", 0, "/b"], ["4", 1, "/b"], ["5", 0, "/a"]]
 
 
+def test_the_bar_holds_every_file_newest_reply_first(doc, tmp_path):
+    out = _node_json(tmp_path, "strip.mjs", "\n".join([_sent_js(doc)] + [
+        re.search(r"\n(%s[^\n]*)" % re.escape(h), doc).group(1)
+        for h in ("const sentAt", "function sentId(", "function sentNewest(")] + [
+        _js_chunk(doc, h) for h in ("function sentReplies(", "function sentStripFiles(")]) + """
+const send = (id, ts, group, ...paths) => ({ id, ts, group, files: paths.map((path) => ({ path, sha: path })) });
+const list = [send("1", 1, "g", "/a", "/b"), send("2", 2, "h", "/c"), send("3", 3, "g2", "/d"),
+              send("4", 4, "h", "/e", "/a")];
+const got = () => sentStripFiles(list).map((x) => x.s.id + x.f.path);
+const all = got();
+sentAt.set("4/0", { path: "/e", state: "gone" });
+sentAt.set("1/0", { path: "/kept/a", state: "ok" });
+sentAt.set("1/1", { path: "/b", state: "changed" });
+sentAt.set("3/0", null);
+console.log(JSON.stringify([all, got()]));
+""")
+    assert out[0] == ["2/c", "4/e", "4/a", "3/d", "1/a", "1/b"]
+    assert out[1] == ["2/c", "4/a", "3/d", "1/a", "1/b"]
+
+
+def test_a_dismissal_holds_until_the_next_send(doc, tmp_path):
+    """The cross remembers the newest send, so that the next brings the bar
+    back; a file that opened in a tab is remembered the same way."""
+    out = _node_json(tmp_path, "quiet.mjs", "\n".join(_js_chunk(doc, h) for h in (
+        "const SENT_QUIET_KEY", "const SENT_QUIET_MAX", "function sentQuiet(",
+        "function sentHush(")) + """
+const kept = {}, localStorage = { getItem: (k) => kept[k], setItem: (k, v) => { kept[k] = v; } };
+const got = [sentQuiet()];
+kept[SENT_QUIET_KEY] = '{"broken"'; got.push(sentQuiet());
+sentHush({ id: "a" }); sentHush({ id: "b" }); got.push(sentQuiet());
+for (let i = 0; i < 300; i++) sentHush({ id: "n" + i });
+got.push([sentQuiet().length, sentQuiet().at(-1)]);
+console.log(JSON.stringify(got));
+""")
+    assert out == [[], [], ["a", "b"], [200, "n299"]]
+
+
 def test_a_new_file_takes_the_docked_pane_only_from_its_listing(doc, tmp_path):
     busy = re.search(r"\n  isBusy: (\(\) =>.*?),\n  //", doc, re.S).group(1)
     out = _node_json(tmp_path, "dock.mjs", _sent_js(doc) + """
@@ -1763,6 +1800,7 @@ const fetch = async (u, o) => {
   return f ? { ok: true, json: async () => ({ files: [f] }) } : { ok: false };
 };
 currentSession = "a";
+const sentAt = new Map(), sentId = (x) => x.s.id + "/" + x.i, sentSync = () => {};
 const x = { s: { id: "1" }, i: 0, f: { path: "/r/a.png" } }, got = [];
 states.push({ path: "/kept/a.png", state: "ok" }, { path: "/r/a.png", state: "gone" }, null,
             { path: "/kept/a.png", state: "ok" });

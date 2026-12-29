@@ -587,11 +587,11 @@
     <div class="sel-handle" id="sel-handle-start" role="slider" aria-label="Selection start"></div>
     <div class="sel-handle" id="sel-handle-end" role="slider" aria-label="Selection end"></div>
   </div>
-  <!-- What Claude Code sent last in this session (53-sent-files.js), which
-       fills the open part; the cross stays put. -->
-  <div id="sent-bar" role="status" aria-live="polite">
-    <div class="sent-files"></div>
-    <button type="button" id="sent-all" hidden><span></span></button>
+  <!-- What Claude Code has sent in this session (53-sent-files.js), in a strip
+       that scrolls; the cross stays put. -->
+  <div id="sent-bar" role="status" aria-live="polite" aria-atomic="false">
+    <div id="sent-strip"></div>
+    <button type="button" id="sent-get" hidden><svg aria-hidden="true"><use href="#i-download"/></svg></button>
     <button type="button" id="sent-dismiss" aria-label="Dismiss"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
   <!-- A recorded take whose upload failed for a reason that was not the engine's

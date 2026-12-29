@@ -6,11 +6,11 @@
 // the conversation's log and pushes them down the attach socket as "sent"
 // frames (sent_loop, app.py): all of the session's on every attach, then each
 // as it is made. What came since the user's last message is one group, which
-// the server names on every send. The newest group gets a bar between the
-// terminal and the composer, until it is dismissed or the next group starts;
-// where the explorer is docked beside the terminal, a tab there takes a file
-// first. All of them are in the "Sent by Claude" sheet, and are what a tap on
-// a card is matched against (sentLinksOn, 08-links.js). The server keeps a copy
+// the server names on every send. They are all in a bar between the terminal
+// and the composer, which each send brings up and the cross puts away; where
+// the explorer is docked beside the terminal, a tab there takes a new file
+// first. They are in the "Sent by Claude" sheet too, and are what a tap on a
+// card is matched against (sentLinksOn, 08-links.js). The server keeps a copy
 // of each and says which file to open (sentWhere). A server too old to push
 // them leaves all of this empty.
 
@@ -28,6 +28,7 @@ function sentOpened(name) {
   sentShut();
   sentKey = demoMode ? "" : unreadProfileKey() + " " + (sessionKey(name) || name);
   sentSync();
+  sentRecheck();
 }
 
 function sentFrame(sends) {
@@ -54,22 +55,20 @@ function sentFiles(sends) {
   return [...by.values()];
 }
 
-// ---- what this device did with a send ----------------------------------------
-// By the send's id, newest last: "bar" for one the bar has taken up, "x" for
-// one dismissed, and a number for one whose file at that place is on view in
-// the docked explorer, which leaves the bar the others.
-const SENT_SEEN_KEY = "pockettui_sent_seen";
-const SENT_SEEN_MAX = 200;
-function sentSeen() {
+// ---- the sends that leave the bar down ---------------------------------------
+// By id, newest last, on this device: the newest one there was when the cross
+// was pressed, and one whose only file went to a tab while the bar was down.
+const SENT_QUIET_KEY = "pockettui_sent_quiet";
+const SENT_QUIET_MAX = 200;
+function sentQuiet() {
   let v = null;
-  try { v = JSON.parse(localStorage.getItem(SENT_SEEN_KEY)); } catch (e) {}
-  return new Map(Array.isArray(v) ? v.filter(Array.isArray) : []);
+  try { v = JSON.parse(localStorage.getItem(SENT_QUIET_KEY)); } catch (e) {}
+  return Array.isArray(v) ? v : [];
 }
-function sentMark(sends, what) {
-  const all = sentSeen();
-  for (const s of sends) { all.delete(s.id); all.set(s.id, what); }
+function sentHush(s) {
   try {
-    localStorage.setItem(SENT_SEEN_KEY, JSON.stringify([...all].slice(-SENT_SEEN_MAX)));
+    localStorage.setItem(SENT_QUIET_KEY,
+                         JSON.stringify(sentQuiet().concat(s.id).slice(-SENT_QUIET_MAX)));
   } catch (e) {}
 }
 
@@ -100,6 +99,25 @@ async function sentWhere(files, kind) {
   return files.map((x) => ({ path: x.f.path, state: "ok" }));
 }
 
+const sentAt = new Map();   // its answers by sentId, null for one being asked
+function sentId(x) { return x.s.id + "/" + x.i; }
+
+async function sentAsk(files) {
+  for (const x of files) if (!sentAt.has(sentId(x))) sentAt.set(sentId(x), null);
+  const at = await sentWhere(files);
+  files.forEach((x, n) => sentAt.set(sentId(x), at[n]));
+}
+
+// All of the session's asked about again: one may have gone, or been copied.
+async function sentRecheck() {
+  const key = sentKey, files = sentFiles(sentList());
+  if (!files.length) return;
+  const known = () => JSON.stringify(files.map((x) => sentAt.get(sentId(x))));
+  const was = known();
+  await sentAsk(files);
+  if (key === sentKey && known() !== was) sentSync();
+}
+
 // The question every tap waits on: the path to open, or "" for a file that is
 // gone. A session left while it was asked takes the tap with it.
 async function sentReady(x, kind, quiet) {
@@ -108,6 +126,8 @@ async function sentReady(x, kind, quiet) {
   if (key !== sentKey || name !== currentSession) return "";
   if (at.state !== "gone") return at.path;
   if (!quiet) toast(baseName(x.f.path) + " no longer exists");
+  sentAt.set(sentId(x), at);
+  sentSync();
   return "";
 }
 
@@ -141,183 +161,207 @@ function sentDockable(s) {
 
 let sentDocking = "";     // the send being opened there
 async function sentDock(s, i) {
+  const down = !sentUp;
   sentDocking = s.id;
   const f = s.files[i], path = await sentReady({ s, i, f }, sentKind(f.path), true);
   // The pane may have gone, or been taken up, while that was asked.
   const ok = path && sentDockable(s) === i && !!(await filesTabPane().openTab(path));
   if (sentDocking === s.id) sentDocking = "";
-  sentMark([s], ok ? i : "bar");
+  if (ok && down && s.files.length === 1) sentHush(s);
   sentSync();
 }
 
 // ---- the bar -----------------------------------------------------------------
 
-let sentShown = null;     // what it holds: {key, group, ids}
-let sentThumbs = null;    // aborts the thumbnails of its group
-const sentSlots = new Map();   // that group's squares by sentId, for the next build
-function sentId(x) { return x.s.id + "/" + x.i; }
+let sentUp = false;            // whether it is up
+const sentTried = new Set();   // sends the docked pane has been offered
 
 function sentList() { return sentSends.get(sentKey) || []; }
 
-// The newest group, while its newest send is recent enough.
-function sentGroup() {
-  const list = sentList(), last = list[list.length - 1];
-  if (!last || Date.now() - last.ts * 1000 > SENT_FRESH_MS) return [];
-  return list.filter((s) => s.group === last.group);
+function sentNewest(files) { return Math.max(...files.map((x) => x.s.ts)); }
+
+// The files by group, the newest group first, each in the order it was sent.
+function sentReplies(files) {
+  const groups = new Map();
+  for (const x of files) {
+    if (!groups.has(x.s.group)) groups.set(x.s.group, []);
+    groups.get(x.s.group).push(x);
+  }
+  return [...groups.values()].sort((a, b) => sentNewest(b) - sentNewest(a));
+}
+
+// What the strip holds, in its order: all of them but those that are gone.
+function sentStripFiles(list) {
+  return sentReplies(sentFiles(list).filter((x) => {
+    const at = sentAt.get(sentId(x));
+    return !at || at.state !== "gone";
+  })).flat();
 }
 
 // The bar brought in line with the session on screen. Rows leave or come back
 // to the terminal only when it appears or goes: its height is fixed, so other
 // files or a thumbnail landing in it move nothing.
 function sentSync() {
-  const list = sentList(), total = sentFiles(list).length;
+  const list = sentList(), last = list[list.length - 1], key = sentKey;
   // A card does not say which send of a path it is: a tap opens the newest.
   const said = new Map();
   for (const s of list) s.files.forEach((f, i) => {
     for (const text of [f.path].concat(f.also || [])) said.set(text, { text, path: f.path, x: { s, i, f } });
   });
   sentSpellings = [...said.values()];
-  for (const k of document.querySelectorAll(".dock-sent")) k.hidden = !total;
+  for (const k of document.querySelectorAll(".dock-sent")) k.hidden = !list.length;
   if (sentSheetOn()) sentSheetFill();
   if (sentPopOn()) sentPopFill();
 
-  const group = sentGroup(), last = group[group.length - 1];
-  let seen = sentSeen();
-  const fresh = group.filter((s) => !seen.has(s.id));
-  if (fresh.length) {
-    // Of several at once, the newest has the pane.
-    if (fresh.includes(last)) {
-      if (sentDocking === last.id) return;
-      const i = sentDockable(last);
-      if (i !== -1) { sentDock(last, i); return; }
-    }
-    sentMark(fresh, "bar");
-    seen = sentSeen();
+  if (last && !sentTried.has(last.id)) {
+    sentTried.add(last.id);
+    const i = sentDockable(last);
+    if (i !== -1) sentDock(last, i);
   }
-  const files = sentFiles(group).filter((x) => {
-    const mark = seen.get(x.s.id);
-    return mark !== "x" && mark !== x.i;
-  });
-
-  const all = $("sent-all");
-  all.hidden = total <= files.length;
-  all.querySelector("span").textContent = "All " + total;
-  all.setAttribute("aria-label", "All " + total + " files sent by Claude");
-  const key = files.map(sentId).join(" ");
-  const added = key && (!sentShown || key !== sentShown.key) ? sentBuild(files) : null;
-  if (!key) sentShown = null;
+  const files = sentStripFiles(list);
+  const ask = files.filter((x) => !sentAt.has(sentId(x)));
+  if (ask.length) sentAsk(ask).then(() => { if (key === sentKey) sentSync(); });
+  // While the pane is taking the newest one, the bar stays as it is. A file not
+  // yet known to be there raises it only if it was sent just now.
+  if (!last || sentDocking !== last.id) {
+    sentUp = !!last && Date.now() - last.ts * 1000 < SENT_FRESH_MS && !sentQuiet().includes(last.id)
+      && files.some((x) => x.s.live || sentAt.get(sentId(x)));
+  }
   const bar = $("sent-bar");
-  if (bar.classList.contains("show") !== !!key) {
-    bar.classList.toggle("show", !!key);
+  if (bar.classList.contains("show") !== sentUp) {
+    bar.classList.toggle("show", sentUp);
     // A flex sibling of the terminal, like the strip below it.
     refit(0);
   }
-  if (!added) return;
-  // Shown first, or there is nothing to scroll. The sliver of the tile before
-  // it says the row goes on that way.
-  const strip = added.parentNode;
-  strip.scrollLeft += added.getBoundingClientRect().left - strip.getBoundingClientRect().left - 18;
+  sentFill(files);
 }
 
-// Fills the bar. Returns the first tile that was not in it before, when it was
-// up with others of the same group.
-function sentBuild(files) {
-  const group = files[0].s.group, was = sentShown && sentShown.group === group ? sentShown : null;
-  if (!was) {
-    if (sentThumbs) sentThumbs.abort();
-    sentThumbs = new AbortController();
-    sentSlots.clear();
-  }
-  const ids = files.map(sentId);
-  sentShown = { key: ids.join(" "), group, ids: new Set(ids) };
-  const one = files.length === 1;
-  const sizes = files.map((x) => x.f.size);
-  const size = sizes.every((n) => typeof n === "number") ? fmtSize(sizes.reduce((a, b) => a + b, 0)) : "";
-  const told = files.filter((x) => x.s.caption.trim()).pop(), at = files[0];   // the newest caption
-  const caption = told ? told.s.caption.trim() : "";
-  const names = files.map((x) => baseName(x.f.path)).join(", ");
-  const count = files.length + " files";
-  // Without a caption the line it would have had goes to the name.
-  const top = caption || (one ? names : count);
-  const sub = caption ? (one ? names : count) : one ? "" : names;
-  const text = el("span", { class: "sent-text" },
-    el("span", { class: "sent-caption" }, top),
-    el("span", { class: "sent-meta" },
-      sub ? el("span", { class: "sent-name" }, sub) : null,
-      size ? el("span", { class: "sent-size" }, (sub ? " · " : "") + size) : null));
-  const open = (x) => () => sentOpen(x);
-  const news = files.filter((x) => !sentSlots.has(sentId(x))), signal = sentThumbs.signal;
-  for (const x of news) sentSlots.set(sentId(x), sentSlot(x.f));
-  if (news.length) {
-    sentWhere(news).then((at) => news.forEach((x, n) => {
-      if (at[n].state !== "gone") sentThumb(sentSlots.get(sentId(x)), at[n].path, signal);
-    }));
-  }
-  const slot = (x, get) => {
-    const had = sentSlots.get(sentId(x));
-    const mark = had.querySelector(".sent-mark");
-    if (mark && !get) mark.remove();
-    if (!mark && get) had.appendChild(el("span", { class: "sent-mark" }, svgIcon("i-download")));
-    return had;
-  };
-  const box = $("sent-bar").querySelector(".sent-files");
-  const old = box.querySelector(".sent-strip"), left = was && old ? old.scrollLeft : 0;
-  box.textContent = "";
-  if (one) {
-    box.appendChild(el("button", { type: "button", class: "sent-open", onclick: open(at) },
-                       slot(at, false), text));
-    if (sentKind(at.f.path) === "file") {
-      box.appendChild(el("button", { type: "button", class: "sent-get",
-                                     "aria-label": "Download " + names, onclick: open(at) },
-                         svgIcon("i-download")));
-    }
-    return null;
-  }
-  // A mouse wheel turns one way only.
-  const strip = el("div", { class: "sent-strip",
-                            onwheel: (e) => { if (!e.deltaX) strip.scrollLeft += e.deltaY; } });
-  let added = null;
-  for (const x of files) {
-    const name = baseName(x.f.path), get = sentKind(x.f.path) === "file";
-    const tile = el("button", { type: "button", class: "sent-tile", title: name,
-                                "aria-label": (get ? "Download " : "Open ") + name,
-                                onclick: open(x) }, slot(x, get));
-    strip.appendChild(tile);
-    if (was && !added && !was.ids.has(sentId(x))) added = tile;
-  }
-  box.appendChild(strip);
-  // The bar's group is the sheet's first.
-  box.appendChild(el("button", { type: "button", class: "sent-open", onclick: sentSheetOpen }, text));
+const sentTiles = new Map();   // the strip's tiles by sentId, their thumbnails with them
+let sentTilesOf = "";          // the sentKey they are of
+let sentThumbs = null;         // loads those (sentLazy)
+let sentHeldTill = 0;          // until when the strip counts as being scrolled
+let sentLeft = 0;              // where we last scrolled it to ourselves
+
+function sentScroll(left) {
+  const strip = $("sent-strip");
   strip.scrollLeft = left;
-  return added;
+  sentLeft = strip.scrollLeft;
+}
+
+// The strip brought in line with `files`, only what changed being touched.
+function sentFill(files) {
+  const strip = $("sent-strip"), other = sentTilesOf !== sentKey, wide = strip.scrollWidth;
+  if (other) {
+    if (sentThumbs) sentThumbs.stop();
+    sentThumbs = sentLazy(strip);
+    sentTiles.clear();
+    strip.textContent = "";
+    sentTilesOf = sentKey;
+  }
+  const keep = new Set(files.map(sentId));
+  for (const [id, tile] of sentTiles) if (!keep.has(id)) { tile.remove(); sentTiles.delete(id); }
+  let next = strip.firstChild, added = null;
+  files.forEach((x, n) => {
+    const id = sentId(x), at = sentAt.get(id);
+    let tile = sentTiles.get(id);
+    if (!tile) {
+      sentTiles.set(id, tile = sentTile(x));
+      added = added || tile;
+    }
+    tile.classList.toggle("older", n > 0 && files[n - 1].s.group !== x.s.group);
+    if (tile === next) next = next.nextSibling;
+    else strip.insertBefore(tile, next);
+    if (at) sentThumbs.watch(tile.firstChild, at.path);
+  });
+  const lone = files.length === 1 && sentKind(files[0].f.path) === "file" ? files[0] : null;
+  const get = $("sent-get");
+  get.hidden = !lone;
+  if (lone) {
+    get.setAttribute("aria-label", "Download " + baseName(lone.f.path));
+    get.onclick = () => sentOpen(lone);
+  }
+  if (other) sentScroll(0);
+  else if (added && Date.now() < sentHeldTill) {
+    // Not while the strip is being scrolled: what is in view stays there.
+    sentScroll(strip.scrollLeft + strip.scrollWidth - wide);
+  } else if (added) {
+    // The start, or for a file at the end of a long reply as far as it takes.
+    sentScroll(0);
+    const over = added.getBoundingClientRect().right - strip.getBoundingClientRect().right;
+    if (over > -36) sentScroll(over + 36);
+  }
+  sentMore();
+}
+
+function sentTile(x) {
+  const name = baseName(x.f.path), get = sentKind(x.f.path) === "file", slot = sentSlot(x.f);
+  if (get) slot.appendChild(el("span", { class: "sent-mark" }, svgIcon("i-download")));
+  return el("button", { type: "button", class: "sent-tile", title: name,
+                        "aria-label": (get ? "Download " : "Open ") + name,
+                        onclick: () => sentOpen(x) }, slot,
+            // Seen only alone and beside an icon, which does not say what it is.
+            el("span", { class: "sent-name" }, name));
+}
+
+function sentMore() {
+  const strip = $("sent-strip");
+  strip.classList.toggle("more", strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 2);
+}
+
+// Thumbnails for the slots given to watch(), each once it is near the view of
+// `root`, a few at a time.
+const SENT_THUMBS_MAX = 4;
+function sentLazy(root) {
+  const ctrl = new AbortController(), paths = new Map(), near = new Set();
+  let busy = 0;
+  const load = () => {
+    for (const slot of near) {
+      if (busy >= SENT_THUMBS_MAX) return;
+      near.delete(slot);
+      obs.unobserve(slot);
+      busy++;
+      sentThumb(slot, paths.get(slot), ctrl.signal).finally(() => { busy--; load(); });
+    }
+  };
+  const obs = new IntersectionObserver((seen) => {
+    for (const e of seen) { if (e.isIntersecting) near.add(e.target); else near.delete(e.target); }
+    load();
+  }, { root, rootMargin: "200px" });
+  return {
+    watch(slot, path) {
+      if (paths.has(slot) || !sentPictured(path)) return;
+      paths.set(slot, path);
+      obs.observe(slot);
+    },
+    stop() { near.clear(); obs.disconnect(); ctrl.abort(); },
+  };
 }
 
 // The explorer's tile square (entryRow, 28-file-explorer.js): the type's icon
-// and extension until the picture is there, and for good when there is none to
-// be had.
+// and extension until the picture is there, and for good ("no-thumb") when there
+// is none to be had.
+function sentPictured(path) { return ["image", "video", "pdf"].includes(fileKind(baseName(path))); }
+
 function sentSlot(f) {
   const name = baseName(f.path), badge = fileBadge(name);
-  return el("span", { class: "file-slot" },
+  return el("span", { class: "file-slot" + (sentPictured(f.path) ? "" : " no-thumb") },
             el("span", { class: "file-ic" }, svgIcon(kindIcon(fileKind(name)))),
             badge ? el("span", { class: "file-badge" }, badge) : null);
 }
 
 async function sentThumb(slot, path, signal) {
-  if (!slot || signal.aborted) return;
-  const kind = fileKind(baseName(path));
-  if (!["image", "video", "pdf"].includes(kind)) return;
   try {
     const r = await fetch(apiURL("api/fs/thumb?path=" + encodeURIComponent(path)),
                           { headers: authHeaders(), signal });
-    if (!r.ok) return;
+    if (!r.ok) { slot.classList.add("no-thumb"); return; }
     const url = URL.createObjectURL(await r.blob());
     const img = el("img", { class: "file-thumb on", alt: "", draggable: "false" });
     img.src = url;
     await img.decode().finally(() => URL.revokeObjectURL(url));
     slot.classList.add("has-thumb");
     slot.replaceChildren(img);
-    if (kind === "video") slot.appendChild(el("span", { class: "file-play" }, svgIcon("i-play")));
-  } catch (e) {}   // replaced meanwhile, or no picture to be had: the icon stays
+    if (fileKind(baseName(path)) === "video") slot.appendChild(el("span", { class: "file-play" }, svgIcon("i-play")));
+  } catch (e) { slot.classList.add("no-thumb"); }
 }
 
 // Set by the first x ever pressed on this device, which is told where they went.
@@ -330,8 +374,23 @@ const SENT_HINT_KEY = "pockettui_sent_hint_seen";
   for (const ev of ["pointerdown", "mousedown"]) {
     bar.addEventListener(ev, (e) => e.preventDefault());
   }
+  const strip = $("sent-strip");
+  // A finger resting on it holds it too, for a while: its end can get lost.
+  const held = (ms) => () => { sentHeldTill = Date.now() + ms; };
+  for (const ev of ["touchstart", "touchmove"]) strip.addEventListener(ev, held(5000), { passive: true });
+  for (const ev of ["touchend", "touchcancel"]) strip.addEventListener(ev, held(500), { passive: true });
+  strip.addEventListener("scroll", () => {
+    if (Math.abs(strip.scrollLeft - sentLeft) > 1) sentHeldTill = Math.max(sentHeldTill, Date.now() + 500);
+    sentMore();
+  }, { passive: true });
+  // A mouse wheel turns one way only, and in Firefox by lines.
+  strip.addEventListener("wheel", (e) => {
+    if (!e.deltaX) strip.scrollLeft += e.deltaY * (e.deltaMode ? 20 : 1);
+  }, { passive: true });
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(sentMore).observe(strip);
   $("sent-dismiss").addEventListener("click", () => {
-    sentMark(sentGroup(), "x");
+    const list = sentList();
+    sentHush(list[list.length - 1]);
     sentSync();
     try {
       if (localStorage.getItem(SENT_HINT_KEY)) return;
@@ -340,59 +399,37 @@ const SENT_HINT_KEY = "pockettui_sent_hint_seen";
     toast(pillQuery.matches ? "Still in Sent by Claude, in the explorer's menu"
                             : "Still in Sent by Claude, under the folder key", 4000);
   });
-  $("sent-all").addEventListener("click", sentSheetOpen);
 })();
 
 // ---- everything sent in the session ------------------------------------------
-// Opened by the bar's "All" key, the folder key's pop-up below, and the docked
-// explorer's more menu.
+// Opened by the folder key's pop-up below and the docked explorer's more menu.
 
-let sentPlaces = null;      // sentWhere's answers by sentId, once the sheet has them
-let sentSheetRun = null;    // the fill on screen: {obs, ctrl}
+let sentSheetThumbs = null;    // those of the fill on screen (sentLazy)
 function sentSheetOn() { return $("sheet-sent").classList.contains("show"); }
 
-async function sentSheetOpen() {
+function sentSheetOpen() {
   // The list wants the keyboard's room; a draft stays in its box.
   if (touchOnly() && document.activeElement) document.activeElement.blur();
-  sentPlaces = null;
   sentSheetFill();
   $("sent-list").scrollTop = 0;
   sentPlace();
   showSheet(true, "sheet-sent");
-  const key = sentKey, files = sentFiles(sentList()), at = await sentWhere(files);
-  if (key !== sentKey || !sentSheetOn()) return;
-  sentPlaces = new Map(files.map((x, n) => [sentId(x), at[n]]));
-  sentSheetFill();
+  sentRecheck();
 }
 
 // Newest group first. Thumbnails are asked for as they come into view, and not
 // before it is known where the files are.
 function sentSheetFill() {
-  if (sentSheetRun) { sentSheetRun.obs.disconnect(); sentSheetRun.ctrl.abort(); }
-  const box = $("sent-list"), ctrl = new AbortController(), slots = new Map();
-  const obs = new IntersectionObserver((seen) => {
-    for (const e of seen) {
-      if (!e.isIntersecting) continue;
-      obs.unobserve(e.target);
-      sentThumb(e.target, slots.get(e.target), ctrl.signal);
-    }
-  }, { root: box, rootMargin: "200px" });
-  sentSheetRun = { obs, ctrl };
-  const groups = new Map();
-  for (const x of sentFiles(sentList())) {
-    if (!groups.has(x.s.group)) groups.set(x.s.group, []);
-    groups.get(x.s.group).push(x);
-  }
-  const newest = (files) => Math.max(...files.map((x) => x.s.ts));
+  if (sentSheetThumbs) sentSheetThumbs.stop();
+  const box = $("sent-list"), thumbs = sentSheetThumbs = sentLazy(box);
   const top = box.scrollTop;
   box.textContent = "";
-  for (const files of [...groups.values()].sort((a, b) => newest(b) - newest(a))) {
+  for (const files of sentReplies(sentFiles(sentList()))) {
     const said = [...new Set(files.map((x) => x.s.caption.trim()).filter(Boolean))].join(" · ");
-    const ts = newest(files), grid = el("div", { class: "sent-grid" });
+    const ts = sentNewest(files), grid = el("div", { class: "sent-grid" });
     for (const x of files) {
       const f = x.f, name = baseName(f.path), slot = sentSlot(f), get = sentKind(f.path) === "file";
-      // One sent since the sheet was opened is where it was sent from.
-      const at = sentPlaces && (sentPlaces.get(sentId(x)) || { path: f.path, state: "ok" });
+      const at = sentAt.get(sentId(x));
       const gone = !!at && at.state === "gone", changed = !!at && at.state === "changed";
       if (get && !gone) slot.appendChild(el("span", { class: "sent-mark" }, svgIcon("i-download")));
       const tile = el("button", { type: "button", class: "file-tile" + (gone ? " gone" : ""),
@@ -403,7 +440,7 @@ function sentSheetFill() {
                       gone || changed ? el("span", { class: "sent-state" }, gone ? "deleted" : "changed since") : null);
       tile.disabled = gone;
       grid.appendChild(tile);
-      if (at && !gone) { slots.set(slot, at.path); obs.observe(slot); }
+      if (at && !gone) thumbs.watch(slot, at.path);
     }
     box.appendChild(el("section", {},
       el("div", { class: "sent-head" },
