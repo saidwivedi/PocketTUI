@@ -1788,6 +1788,35 @@ console.log(JSON.stringify(got));
                    "unsaved": -1, "typing": -1, "history": -1}
 
 
+def test_the_sent_bar_waits_while_the_terminal_would_be_too_short(doc, tmp_path):
+    """The rows there are go down and up again past the threshold: the bar goes
+    and comes back at the same size, once each, and is not dismissed by it."""
+    out = _node_json(tmp_path, "room.mjs", "\n".join(_js_chunk(doc, h) for h in (
+        "const SENT_MIN_ROWS", "function sentRoom(")) + """
+const on = new Set(), BAR = 4;
+const classList = { contains: (c) => on.has(c), remove: (c) => on.delete(c),
+                    toggle: (c, v) => { v ? on.add(c) : on.delete(c); } };
+let sentUp = true, term = {}, screen = 30;
+const $ = () => ({ classList });
+const rows = () => screen - (on.has("show") ? BAR : 0);
+const fitAddon = { proposeDimensions: () => (screen ? { rows: rows(), cols: 80 } : undefined) };
+const got = [];
+for (const s of [30, 20, 12, 12, 11, 11, 10, 6, 11, 12, 12, 13]) {
+  screen = s;
+  const changed = sentRoom();
+  got.push([s, on.has("show"), changed, rows()]);
+}
+sentUp = false; const gone = [sentRoom(), on.has("show"), sentRoom()];
+sentUp = true; screen = 0; const unmeasured = [sentRoom(), on.has("show")];
+console.log(JSON.stringify({ got, gone, unmeasured }));
+""")
+    assert out["got"] == [
+        [30, True, True, 26], [20, True, False, 16], [12, True, False, 8], [12, True, False, 8],
+        [11, False, True, 11], [11, False, False, 11], [10, False, False, 10], [6, False, False, 6],
+        [11, False, False, 11], [12, True, True, 8], [12, True, False, 8], [13, True, False, 9]]
+    assert out["gone"] == [True, False, False] and out["unmeasured"] == [True, True]
+
+
 def test_a_tap_on_a_sent_file_is_dropped_once_the_session_changed(doc, tmp_path):
     out = _node_json(tmp_path, "tap.mjs", _sent_js(doc) + """
 let sentKey = "p a", leave = false;

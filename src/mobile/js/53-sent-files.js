@@ -173,7 +173,7 @@ async function sentDock(s, i) {
 
 // ---- the bar -----------------------------------------------------------------
 
-let sentUp = false;            // whether it is up
+let sentUp = false;            // whether it is up, room allowing (sentRoom)
 const sentTried = new Set();   // sends the docked pane has been offered
 
 function sentList() { return sentSends.get(sentKey) || []; }
@@ -227,13 +227,25 @@ function sentSync() {
     sentUp = !!last && Date.now() - last.ts * 1000 < SENT_FRESH_MS && !sentQuiet().includes(last.id)
       && files.some((x) => x.s.live || sentAt.get(sentId(x)));
   }
-  const bar = $("sent-bar");
-  if (bar.classList.contains("show") !== sentUp) {
-    bar.classList.toggle("show", sentUp);
-    // A flex sibling of the terminal, like the strip below it.
-    refit(0);
-  }
+  // A flex sibling of the terminal, like the strip below it.
+  if (sentRoom()) refit(0);
   sentFill(files);
+}
+
+// With fewer rows than this left to the terminal, a phone on its side with the
+// keyboard up for one, the bar stays away until there is room again.
+const SENT_MIN_ROWS = 8;
+
+// Shows or hides the bar, and says whether that changed. Asked before every fit
+// (refit, 09-image-viewer.js, and the pinch), so that a screen that changes
+// size and the bar with it are one resize; and of the rows there would be with
+// the bar, on screen or not, so that its own height never decides against it.
+function sentRoom() {
+  const on = $("sent-bar").classList, was = on.contains("show");
+  on.toggle("show", sentUp);
+  const fit = sentUp && term && fitAddon ? fitAddon.proposeDimensions() : null;
+  if (fit && fit.rows < SENT_MIN_ROWS) on.remove("show");
+  return on.contains("show") !== was;
 }
 
 const sentTiles = new Map();   // the strip's tiles by sentId, their thumbnails with them

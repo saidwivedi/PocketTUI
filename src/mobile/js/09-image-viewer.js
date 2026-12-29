@@ -340,6 +340,7 @@ function refit(delay=60) {
   clearTimeout(fitTimer);
   fitTimer = setTimeout(() => {
     if (!term || !$("screen-term").classList.contains("active")) return;
+    sentRoom();
     try { fitAddon.fit(); } catch (e) {}
     dbgFit();
     sendResize();

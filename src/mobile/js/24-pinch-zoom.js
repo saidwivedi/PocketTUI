@@ -45,6 +45,7 @@
     const now = performance.now();
     if (!force && now - lastFitAt < FIT_MS) return;
     lastFitAt = now;
+    sentRoom();
     try { fitAddon.fit(); } catch (e) {}
     sendResize();
   }
