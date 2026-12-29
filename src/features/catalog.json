@@ -1028,19 +1028,98 @@
   "major": false
  },
  {
+  "id": "files.sent",
+  "group": "Files and code",
+  "title": "See the files Claude Code sends",
+  "outcome": "Pictures and files that Claude Code sends you appear in a row below the terminal. Tap one to open it. On a phone, a picture opens full screen: swipe sideways for the next one or down to close it, and pinch to zoom.",
+  "where": "The row below the terminal, whose up arrow opens the full list. If the row is closed: picture key in the key bar > Media by agents on a phone, More menu in the file browser > Media by agents on a laptop",
+  "surface": "both",
+  "gates": [],
+  "needs": "sent_files",
+  "hidden": 2,
+  "agent": {
+   "kind": "convention",
+   "text": "Claude Code: hand the file over with your own SendUserFile tool, with a caption if it needs one (the full list shows it). Nothing has to be set up. It appears on every device that has the session open, and a copy is kept (files up to 100 MB), so it can still be opened after you overwrite or delete the original. A file you only save is not shown, and a path you only print is a link to tap.",
+   "contract": null
+  },
+  "sources": [
+   "src/mobile/js/53-sent-files.js:1-660",
+   "src/mobile/js/54-sent-paging.js:1-450",
+   "src/mobile/js/55-sent-pull.js:1-102",
+   "app.py:13779-14005",
+   "app.py:14549-14890"
+  ],
+  "shot": "media",
+  "show": true,
+  "major": true,
+  "since": "0.9.369",
+  "news": "Pictures and files that Claude Code sends you appear in a row below the terminal."
+ },
+ {
+  "id": "files.agent-pictures",
+  "group": "Files and code",
+  "title": "See the pictures Codex and Gemini make",
+  "outcome": "A picture that Codex or Gemini generates with its own image tool appears in the row below the terminal. There is nothing to set up.",
+  "where": "The row below the terminal. If it is closed: picture key in the key bar > Media by agents on a phone, More menu in the file browser > Media by agents on a laptop",
+  "surface": "both",
+  "gates": [],
+  "needs": "sent_files",
+  "hidden": 2,
+  "agent": {
+   "kind": "convention",
+   "text": "Codex and Gemini (agy): generate the picture with your own image tool and do nothing else; it is shown once it is finished. A picture you make any other way, such as a plot saved by a script, is not shown until you open it in the session (xdg-open on Linux, open on a Mac). While two open Codex sessions in one folder have the same name, neither one's pictures are shown.",
+   "contract": null
+  },
+  "sources": [
+   "app.py:14007-14547"
+  ],
+  "shot": null,
+  "show": true,
+  "major": true,
+  "since": "0.9.380",
+  "news": "Pictures that Codex and Gemini generate also appear below the terminal, without any setup."
+ },
+ {
+  "id": "files.opened-pictures",
+  "group": "Files and code",
+  "title": "See what a script opens on the computer",
+  "outcome": "When a script or program in a session opens a picture, video or PDF on the computer, it also appears in the row below the terminal, on every device that has the session open. A session that was already open before the update to 0.9.383 does not do this.",
+  "where": "The row below the terminal. If it is closed: picture key in the key bar > Media by agents on a phone, More menu in the file browser > Media by agents on a laptop",
+  "surface": "both",
+  "gates": [
+   "sessions started since v0.9.383"
+  ],
+  "needs": "sent_files",
+  "hidden": 3,
+  "agent": {
+   "kind": "convention",
+   "text": "Open the file from the session: xdg-open /absolute/path/plot.png on Linux, open on a Mac. A script that opens its own result works too (PIL's show(), feh, mpv), as long as the program it calls is installed on the computer. It covers png, jpg, jpeg, gif, webp, svg, bmp, mp4, webm, mov and pdf, the first 20 files a minute. A file that is only saved is not shown, nor is a plt.show() window or anything opened over ssh. It does not work in sessions started before 0.9.383, in a bash whose startup files rebuild PATH, or from Claude Code on a Mac, which can send the file instead.",
+   "contract": null
+  },
+  "sources": [
+   "app.py:14891-15569"
+  ],
+  "shot": null,
+  "show": true,
+  "major": true,
+  "since": "0.9.383",
+  "news": "When a script opens a picture, video or PDF on your computer, it also appears below the terminal."
+ },
+ {
   "id": "files.media-viewer",
   "group": "Files and code",
-  "title": "Zoom into pictures and videos",
-  "outcome": "Images and videos open in a viewer with pinch and double-tap zoom, panning and download.",
-  "where": "Tap an image or video in the file browser or terminal; pinch, drag or double-tap inside the viewer",
+  "title": "Zoom into pictures",
+  "outcome": "Pictures and videos open in a viewer. Pinch a picture to zoom, or double-click it on a laptop, then drag to move around. A key in the corner downloads the file, and on a phone a swipe down closes it.",
+  "where": "Tap an image or video in the file browser or terminal",
   "surface": "both",
   "gates": [],
   "needs": "fs",
   "hidden": 2,
   "agent": null,
   "sources": [
-   "src/mobile/js/09-image-viewer.js:1-160",
-   "src/mobile/js/08-links.js:410-616"
+   "src/mobile/js/09-image-viewer.js:1-192",
+   "src/mobile/js/08-links.js:410-616",
+   "src/mobile/js/54-sent-paging.js:285-450"
   ],
   "shot": "viewer",
   "show": true,

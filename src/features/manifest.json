@@ -285,7 +285,7 @@
   "features": [
    "files.media-viewer"
   ],
-  "caption": "A picture opened from the file browser in the expanded viewer, with the terminal in a panel below; pinch, drag or double-tap to zoom."
+  "caption": "A picture opened from the file browser in the expanded viewer, with the terminal in a panel below; pinch or double-click to zoom, drag to move around."
  },
  "diff": {
   "width": 2320,
@@ -440,5 +440,15 @@
    "sessions.new-in-folder"
   ],
   "caption": "A new session set to start in ~/projects/webapp with Claude Code running there."
+ },
+ "media": {
+  "width": 860,
+  "height": 462,
+  "features": [
+   "files.sent",
+   "files.agent-pictures",
+   "files.opened-pictures"
+  ],
+  "caption": "A Claude Code session on a phone: the plots, screenshots and drawings it sent are thumbnails in a row above the message box."
  }
 }

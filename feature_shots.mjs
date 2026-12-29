@@ -29,6 +29,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
 import { WebSocketServer } from "ws";
+import { agentScreen, drawPictures, picture, sentFrame, sentWhere } from "./demo_media.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BUILD_DIR = path.join(HERE, "mobile_build");
@@ -134,6 +135,7 @@ const CAPABILITIES = {
   thumbs: true, pdf_thumbs: true, browser_full: true, mode: true,
   git_status: true, git_index: true, git_hunks: true, git_log: true, git_commit: true,
   upload_dirs: true, upload_stream: true, session_order: true, restore: true, session_start: true,
+  sent_files: true,
 };
 
 const NOTES_MD = [
@@ -499,7 +501,7 @@ button{background:#2563eb;color:#fff;border:0;border-radius:6px;padding:7px 14px
 <p style="margin-top:16px"><button>New item</button></p></main></body></html>`;
 
 function startServer(tree) {
-  const state = { sessionsAsked: 0, made: [], sockets: new Map(), updateStatus: null, restore: false, theirs: new Map() };
+  const state = { sessionsAsked: 0, made: [], sockets: new Map(), updateStatus: null, restore: false, theirs: new Map(), sentDir: "" };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const p = url.pathname;
@@ -563,6 +565,11 @@ function startServer(tree) {
       }
       const text = String(body.content || "");
       return sendJSON(res, 200, { path: abs, hash: "h" + text.length + "w", size: Buffer.byteLength(text), mtime: Math.floor(Date.now() / 1000) });
+    }
+    if (p === "/api/sent/files") return sendJSON(res, 200, sentWhere(await readBody(req)));
+    if (p === "/api/fs/thumb" && picture(state.sentDir, q("path"))) {
+      res.writeHead(200, { "Content-Type": MIME[".png"], "Cache-Control": "no-store" });
+      return res.end(fs.readFileSync(picture(state.sentDir, q("path"))));
     }
     if (p === "/api/fs/thumb" || p === "/api/signed_file" || p === "/api/fs/download") {
       const abs = resolvePath(q("path"));
@@ -708,8 +715,15 @@ function startServer(tree) {
         if (isBinary) return;
         const s = data.toString();
         if (s.startsWith("{") && /"ping"/.test(s)) ws.send(JSON.stringify({ type: "pong" }));
+        // Claude Code in the session, laid out for the screen there is, and what it sent.
+        if (state.sentDir && name === "webapp" && /"resize"/.test(s)) {
+          const { rows, cols } = JSON.parse(s);
+          ws.send(Buffer.from("\x1b[H\x1b[2J\x1b[3J" + agentScreen(rows, cols).join("\r\n"), "utf8"));
+          ws.send(sentFrame(state.sentDir, HOME + "/projects/webapp"));
+        }
       });
       setTimeout(() => {
+        if (state.sentDir && name === "webapp") return;
         ws.send(Buffer.from(screenFor(name, null).out, "utf8"));
         if (name === "agent") setTimeout(() => ws.send(JSON.stringify(WAITING_PROMPT)), 150);
       }, 60);
@@ -1097,7 +1111,7 @@ const SHOTS = {
   "viewer": {
     ...M, seed: RAIL_CLOSED,
     features: ["files.media-viewer"],
-    caption: "A picture opened from the file browser in the expanded viewer, with the terminal in a panel below; pinch, drag or double-tap to zoom.",
+    caption: "A picture opened from the file browser in the expanded viewer, with the terminal in a panel below; pinch or double-click to zoom, drag to move around.",
     async run(ui) {
       await dockFiles(ui);
       await ui.clickText("#files-list .file-row", "assets");
@@ -1304,6 +1318,22 @@ const SHOTS = {
       await sleep(700);
     },
   },
+  "media": {
+    // Like custom-keys, the bottom of a phone's screen at the cards' 16:8.6. A
+    // large phone, so that there is room for all of Claude Code's input box.
+    width: 430, height: 640, phone: true, clip: { x: 0, y: 640 - 231, width: 430, height: 231 },
+    seed: { pockettui_custom_keys_seen: "1", pockettui_custom_keys_announced: "1", pockettui_fontsize: "13" },
+    sent: true,
+    features: ["files.sent"], also: ["files.agent-pictures", "files.opened-pictures"],
+    caption: "A Claude Code session on a phone: the plots, screenshots and drawings it sent are thumbnails in a row above the message box.",
+    async run(ui) {
+      await inSession(ui);
+      await ui.waitFn(() => {
+        const tiles = [...document.querySelectorAll("#sent-strip .file-slot")];
+        return tiles.length && tiles.every((t) => t.classList.contains("has-thumb"));
+      });
+    },
+  },
   "new-session-folder": {
     ...M, seed: RAIL_CLOSED,
     features: ["sessions.new-in-folder"],
@@ -1337,6 +1367,7 @@ async function capture(ctx, srv, id, spec, theme, outPng) {
   srv.state.made = [];
   srv.state.restore = !!spec.restore;
   srv.state.theirs = new Map();
+  srv.state.sentDir = spec.sent ? srv.pictures : "";
   srv.state.updateStatus = spec.updateFailed ? { status: "failed", ts: Math.floor(Date.now() / 1000) - 600, from: SERVER_VERSION, to: LATEST_VERSION } : null;
   const profiles = [
     { id: "p-dev", name: "", host: HOST, backend: PUBLIC, token: FAKE_TOKEN },
@@ -1453,6 +1484,11 @@ async function main() {
   const made = [];
   const failed = [];
   try {
+    if (names.some((n) => SHOTS[n].sent)) {
+      srv.pictures = path.join(tmp, "sent");
+      await fsp.mkdir(srv.pictures);
+      await drawPictures(browser, srv.pictures);
+    }
     for (const id of names) {
       for (const theme of args.themes) {
         const png = path.join(pngDir, `${id}-${theme}.png`);
@@ -1490,7 +1526,8 @@ for f in sorted(os.listdir(src)):
   for (const id of names) {
     if (failed.includes(id)) { delete man[id]; continue; }
     const s = SHOTS[id];
-    man[id] = { width: s.width * SCALE, height: s.height * SCALE, features: [...s.features, ...(s.also || [])], caption: s.caption };
+    const { width, height } = s.clip || s;
+    man[id] = { width: width * SCALE, height: height * SCALE, features: [...s.features, ...(s.also || [])], caption: s.caption };
   }
   // Shots no longer defined are dropped with their files.
   for (const id of Object.keys(man)) if (!(id in SHOTS)) delete man[id];
