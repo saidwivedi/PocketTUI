@@ -37,6 +37,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
 import { WebSocketServer } from "ws";
+import { agentScreen, drawPictures, picture, sentFrame, sentWhere } from "./demo_media.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BUILD_DIR = path.join(HERE, "mobile_build");
@@ -126,6 +127,16 @@ const SHOTS = {
   "viewer-video": {
     width: 390, height: 844, phone: true, font: 13, cols: 47, media: true,
     open: "webapp", screen: viewerScreen, tapPath: CLIP, pausedAt: 2.2,
+  },
+  // A Claude Code session with the files it sent in the strip above the message
+  // box, and the one named by `tapSent` opened from there.
+  "sent": {
+    width: 390, height: 844, phone: true, font: 13, sent: true,
+    open: "webapp", screen: agentScreen,
+  },
+  "sent-open": {
+    width: 390, height: 844, phone: true, font: 13, sent: true,
+    open: "webapp", screen: agentScreen, tapSent: "lookup-time.png",
   },
 };
 
@@ -368,11 +379,12 @@ function sendMedia(req, res, file) {
 // this" rather than as an error worth showing.
 //
 // `state.screen` is the transcript the attach socket prints, set per shot: the
-// lines for a screen of that many rows.
-function startServer(root, mediaDir) {
+// lines for a screen of that many rows. `state.sent` has it tell of the files in
+// `sentDir` too.
+function startServer(root, mediaDir, sentDir) {
   const demoFs = loadDemoFs();
   const capabilities = serverCapabilities();
-  const state = { screen: null };
+  const state = { screen: null, sent: false };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const p = url.pathname;
@@ -398,7 +410,16 @@ function startServer(root, mediaDir) {
       return sendJSON(res, 200, { url: "api/signed_file?name=" + encodeURIComponent(name), expires_in: 300 });
     }
     if (p === "/api/signed_file") {
-      return sendMedia(req, res, path.join(mediaDir, path.basename(url.searchParams.get("name"))));
+      const name = path.basename(url.searchParams.get("name"));
+      return sendMedia(req, res, picture(sentDir, name) || path.join(mediaDir, name));
+    }
+    if (p === "/api/fs/thumb" && picture(sentDir, url.searchParams.get("path"))) {
+      return sendMedia(req, res, picture(sentDir, url.searchParams.get("path")));
+    }
+    if (p === "/api/sent/files") {
+      let body = "";
+      req.on("data", (d) => (body += d));
+      return req.on("end", () => sendJSON(res, 200, sentWhere(body)));
     }
     if (p === "/api/fs/list") {
       const r = demoFsList(demoFs, url.searchParams.get("path") || "");
@@ -432,8 +453,9 @@ function startServer(root, mediaDir) {
       try { msg = JSON.parse(data.toString()); } catch (e) { return; }
       if (msg.type === "ping") ws.send(JSON.stringify({ type: "pong" }));
       if (msg.type === "resize" && state.screen) {
-        ws.send(Buffer.from("\x1b[H\x1b[2J\x1b[3J" + state.screen(msg.rows).join("\r\n"), "utf8"));
+        ws.send(Buffer.from("\x1b[H\x1b[2J\x1b[3J" + state.screen(msg.rows, msg.cols).join("\r\n"), "utf8"));
       }
+      if (msg.type === "resize" && state.sent) ws.send(sentFrame(sentDir, DEMO_HOME + "/projects/webapp"));
     });
   });
   return new Promise((resolve) => {
@@ -569,6 +591,7 @@ async function pressOn(page, spec, sel, text) {
 async function capture(browser, srv, name, spec, theme, outDir) {
   const base = srv.url;
   srv.state.screen = spec.screen || (() => [PROMPT]);
+  srv.state.sent = !!spec.sent;
   // A context of its own, so no shot opens on the panes and folders the last one
   // left in localStorage.
   const ctx = await browser.createBrowserContext();
@@ -654,6 +677,19 @@ async function capture(browser, srv, name, spec, theme, outDir) {
   if (spec.arrows) await pressOn(page, spec, "#keybar .k-arrows");
   if (spec.voice) await startVoiceState(page, spec);
   if (spec.tapPath) await openMedia(page, spec);
+  if (spec.sent) {
+    await page.waitForFunction(() => {
+      const tiles = [...document.querySelectorAll("#sent-strip .file-slot")];
+      return tiles.length && tiles.every((t) => t.classList.contains("has-thumb"));
+    }, { timeout: 10000 });
+  }
+  if (spec.tapSent) {
+    await pressOn(page, spec, `#sent-strip .sent-tile[title="${spec.tapSent}"]`);
+    await page.waitForFunction(() => {
+      const img = $("viewer-img");
+      return img.naturalWidth > 0 && !img.classList.contains("early") && !img.style.background;
+    }, { timeout: 10000 });
+  }
 
   // Nothing is hovered, and whatever the last press set moving has come to rest.
   if (!spec.phone) await page.mouse.move(1, 1);
@@ -813,7 +849,8 @@ async function main() {
   await fsp.mkdir(args.outDir, { recursive: true });
 
   checkBuildFresh();
-  const srv = await startServer(BUILD_DIR, args.media);
+  const sentDir = fs.mkdtempSync(path.join(os.tmpdir(), "landing-sent-"));
+  const srv = await startServer(BUILD_DIR, args.media, sentDir);
 
   const executablePath = findChrome();
   console.log("chrome:  " + executablePath);
@@ -851,6 +888,7 @@ async function main() {
 
   const made = [];
   try {
+    if (names.some((n) => SHOTS[n].sent)) await drawPictures(browser, sentDir);
     for (const name of names) {
       const { width, height, out } = SHOTS[name];
       for (const theme of ["dark", "light"]) {
@@ -863,6 +901,7 @@ async function main() {
   } finally {
     await browser.close();
     srv.server.close();
+    fs.rmSync(sentDir, { recursive: true, force: true });
   }
   console.log(`\n${made.length} files written to ${args.outDir}`);
   if (!args.only) {
