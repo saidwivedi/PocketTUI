@@ -934,6 +934,7 @@ const out = {};
     P.type(rec, "");
     rec.view.dispatch({ changes: { from: 0, to: 4, insert: lossy } });
     const k1 = await P.edSaveOnce(rec, "manual");
+    clearTimeout(rec.draftTimer);         // only the refusal's own write may keep the draft
     const merge = P.$("btn-conflict-merge").hidden, theirs = P.$("btn-conflict-theirs").hidden;
     const c1 = rec.conflict && { text: rec.conflict.text, lossy: rec.conflict.lossy };
     P.showSheet(false);
@@ -944,6 +945,8 @@ const out = {};
     rec2.view.dispatch({ changes: { from: 0, to: 4, insert: lossy + "more" } });
     log.length = 0;
     const k2 = await P.edSaveOnce(rec2, "flush");
+    // The refusal starts the draft's write and does not wait for the store.
+    for (let i = 0; i < 100 && !draftOf(P, rec); i++) await sleep(10);
     out.f5 = { k1, dirty: rec.dirty, c1, merge, theirs, k2, writes2: log.filter((x) => x.isWrite).length,
                draft: !!draftOf(P, rec), conflict2: !!rec2.conflict };
   } catch (e) { out.errors = (out.errors || []).concat(String(e && e.stack || e).slice(0, 400)); }

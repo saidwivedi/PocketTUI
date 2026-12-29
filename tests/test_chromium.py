@@ -1509,7 +1509,10 @@ def test_a_fresh_input_under_the_capture_does_not_strand_held_frames():
         # Chrome would have said is said here instead.
         tab._cast_w = 800
         gate.set()
-        await asyncio.sleep(C.SETTLE_DELAY_S + 0.1)
+        # The cancelled capture counts towards the gap between two captures, so
+        # this one is due SETTLE_MIN_GAP_S after that one started, not
+        # SETTLE_DELAY_S after the input.
+        await asyncio.sleep(C.SETTLE_MIN_GAP_S + 0.1)
         assert [h["kind"] for h, _ in sink.frames] == ["cast", "still"]
         tab._teardown()
 
