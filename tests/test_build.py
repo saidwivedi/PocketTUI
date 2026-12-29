@@ -1978,6 +1978,30 @@ console.log(JSON.stringify(got));
     assert out == {"workspace": [True, True, True, False], "viewer": [False, True, True, False]}
 
 
+def test_a_reply_in_the_sheet_reads_time_files_caption(doc, tmp_path):
+    out = _node_json(tmp_path, "sheet.mjs", _js_chunk(doc, "function sentSheetFill(")
+                     + _js_chunk(doc, "function sentSaidMore(") + """
+const el = (tag, attrs, ...kids) => ({ ...attrs, kids: kids.filter(Boolean), appendChild(k) { this.kids.push(k); }, classList: { add() {} } });
+const box = el("div", {}), $ = () => box, sentLazy = () => ({ stop() {}, watch() {} }), svgIcon = () => null;
+let sentSheetThumbs = null; const sentSaidWidths = null, sentSaid = () => {};
+const x = (caption, ts, id) => ({ s: { caption, ts, id }, i: 0, f: { path: "/r/" + id + ".png" } });
+const sentReplies = () => [[x("One\\n\\n  two ", 5, "a"), x("One\\n\\n  two ", 5, "b"), x("three", 6, "c")], [x("", 4, "d")]];
+const sentList = () => [], sentFiles = () => [], sentNewest = (f) => Math.max(...f.map((y) => y.s.ts)), draftWhen = (t) => "at " + t;
+const baseName = (p) => p.split("/").pop(), sentSlot = () => null, sentKind = () => "media", sentAt = new Map(), sentId = () => "", sentOpen = () => {};
+sentSheetFill();
+const line = (over, left) => { const c = {}; const l = { scrollWidth: 300 + over, clientWidth: 300, scrollLeft: left,
+  classList: { toggle: (k, v) => { c[k] = v; } }, removeAttribute() { delete this.tabIndex; } }; sentSaidMore(l); return [c.more, l.tabIndex ?? null]; };
+console.log(JSON.stringify({ rows: box.kids.map((s) => s.kids.map((k) => [k.class, k.class === "sent-grid" ? k.kids.length : k.kids[0]])),
+  names: box.kids[0].kids[1].kids.map((t) => t.kids[0].kids[0]), lines: [line(0, 0), line(80, 0), line(80, 80)] }));
+""")
+    assert out == {
+        "rows": [[["sent-when", "at 6000"], ["sent-grid", 3], ["sent-said", "One two · three"]],
+                 [["sent-when", "at 4000"], ["sent-grid", 1]]],
+        "names": ["a.png", "b.png", "c.png"],
+        # Faded and in reach of the keyboard only where there is more of it.
+        "lines": [[False, None], [True, 0], [False, 0]]}
+
+
 def test_the_files_key_shows_what_it_does(doc, tmp_path):
     """A picture where it asks which files; the folder, and straight to the
     explorer, in the pill, in the demo and on a server without the sends."""

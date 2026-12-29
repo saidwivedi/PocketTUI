@@ -479,10 +479,12 @@ function sentSheetMin() {
 function sentSheetFill() {
   if (sentSheetThumbs) sentSheetThumbs.stop();
   const box = $("sent-list"), thumbs = sentSheetThumbs = sentLazy(box);
+  if (sentSaidWidths) sentSaidWidths.disconnect();
   const top = box.scrollTop;
   box.textContent = "";
   for (const files of sentReplies(sentFiles(sentList()))) {
-    const said = [...new Set(files.map((x) => x.s.caption.trim()).filter(Boolean))].join(" · ");
+    const said = [...new Set(files.map((x) => x.s.caption.trim()).filter(Boolean))].join(" · ")
+      .replace(/\s+/g, " ");
     const ts = sentNewest(files), grid = el("div", { class: "sent-grid" });
     for (const x of files) {
       const f = x.f, name = baseName(f.path), slot = sentSlot(f), get = sentKind(f.path) === "file";
@@ -499,12 +501,26 @@ function sentSheetFill() {
       grid.appendChild(tile);
       if (at && !gone) thumbs.watch(slot, at.path);
     }
+    const line = said ? el("div", { class: "sent-said" }, said) : null;
     box.appendChild(el("section", {},
-      el("div", { class: "sent-head" },
-         el("span", { class: "sent-when" }, ts ? draftWhen(ts * 1000) : ""),
-         el("span", { class: "sent-said" }, said)), grid));
+      ts ? el("div", { class: "sent-when" }, draftWhen(ts * 1000)) : null, grid, line));
+    if (line) sentSaid(line);
   }
   box.scrollTop = top;
+}
+
+// A caption is one line, read on by moving it sideways, where there is more of
+// it than fits: faded at that end then, and in reach of the keyboard.
+const sentSaidWidths = typeof ResizeObserver === "undefined" ? null
+  : new ResizeObserver((all) => { for (const e of all) sentSaidMore(e.target); });
+function sentSaid(line) {
+  line.addEventListener("scroll", () => sentSaidMore(line), { passive: true });
+  if (sentSaidWidths) sentSaidWidths.observe(line);
+}
+function sentSaidMore(line) {
+  const over = line.scrollWidth - line.clientWidth;
+  line.classList.toggle("more", over - line.scrollLeft > 2);
+  if (over > 2) line.tabIndex = 0; else line.removeAttribute("tabindex");
 }
 
 // ---- the files key's pop-up ----------------------------------------------------
