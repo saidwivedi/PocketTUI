@@ -22,6 +22,7 @@ import asyncio
 import base64
 import calendar
 import concurrent.futures
+import ctypes
 import dataclasses
 import errno
 import fcntl
@@ -31,6 +32,7 @@ import hmac
 import http.cookiejar
 import importlib
 import ipaddress
+import itertools
 import json
 import math
 import mimetypes
@@ -39,6 +41,7 @@ import pty
 import queue
 import re
 import secrets
+import select
 import shlex
 import shutil
 import signal
@@ -14118,6 +14121,10 @@ class SentAgent:
     def read(self, log_: SentLog) -> None:
         raise NotImplementedError
 
+    def reply(self, log_: SentLog) -> str:
+        """The `group` of what is sent now."""
+        return log_.path.stem + log_.turn
+
     def conversation(self, pane: SentPane, home: Path, now: float) -> str:
         key = f"{pane.agent} {self.key(pane)}"
         if key != pane.key:
@@ -14439,6 +14446,9 @@ class SentGemini(SentAgent):
              / ".system_generated" / "logs" / "transcript_full.jsonl")
         return p if p.is_file() else None
 
+    def reply(self, log_):
+        return log_.path.parents[2].name + (log_.turns[-1][1] if log_.turns else "")
+
     def read(self, log_):
         def feed(part, line):
             sent_gemini_feed(log_, part, line)
@@ -14521,7 +14531,7 @@ def sent_poll(views: dict[str, str], home: Path | None = None,
 
     read, sends = {}, {}
     for view, pids in watched.items():
-        found = {}
+        found, opened = {}, []
         for pane in (SENT_PANES[p] for p in dict.fromkeys(pids)):
             for sid, (source, had) in pane.logs.items():
                 # Of one just left, what came since the last poll is still ours.
@@ -14530,7 +14540,9 @@ def sent_poll(views: dict[str, str], home: Path | None = None,
                         read[sid] = source.log(sid, home).sends
                     had.update(read[sid])
                 found.update(had)
-        sends[view] = sorted(found.values(), key=lambda s: s["ts"])[-SENT_MAX:]
+        for pid in dict.fromkeys(pids):
+            opened += opens_sends(pid, SENT_PANES[pid], found)
+        sends[view] = sorted([*found.values(), *opened], key=lambda s: s["ts"])[-SENT_MAX:]
     return sends
 
 
@@ -14673,8 +14685,9 @@ def sent_unchanged(st: os.stat_result, f: dict, ts: float) -> bool:
             and (not ts or st.st_mtime <= ts))
 
 
-def sent_keep(send: dict, i: int, idle: bool = False) -> None:
-    """Copy one sent file, if it still is what was sent.
+def sent_keep(send: dict, i: int, idle: bool = False, src=None) -> None:
+    """Copy one sent file, if it still is what was sent. `src` is the file where
+    it is open already, and may be gone from its folder.
 
     The log's hash settles that where there is one. Without it the size has to
     match and the file must not have been written since; and nothing may have
@@ -14689,7 +14702,7 @@ def sent_keep(send: dict, i: int, idle: bool = False) -> None:
     tmp = None
     try:
         # Non-blocking, or the open of a pipe would wait for its writer.
-        with open(os.open(p, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC), "rb") as src:
+        with src or open(os.open(p, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC), "rb") as src:
             st = os.fstat(src.fileno())
             if not stat.S_ISREG(st.st_mode) or st.st_size != size:
                 return
@@ -14816,6 +14829,7 @@ def api_sent_files(body: dict = Body(...)) -> Response:
     idx, sends = sent_index_read(), {}
     for log_ in list(SENT_LOGS.values()):
         sends.update(dict(log_.sends))
+    sends.update(opens_known())
     futures = [_fs_stat_pool.submit(sent_now, q, idx, sends) for q in asked]
     concurrent.futures.wait(futures, timeout=FS_LIST_STAT_BUDGET_S)
     out = []
@@ -14831,15 +14845,30 @@ def api_sent_files(body: dict = Body(...)) -> Response:
 async def sent_loop() -> None:
     """Tell every attached client of the sends it has not heard of: all of
     them right after it attaches, then each as it is made (`live`). Idle while
-    nobody is attached."""
+    nobody is attached, but for a file opened then, whose group is told by what
+    its pane is doing."""
     global SENT_KICK
     SENT_KICK = asyncio.Event()
+    loop, kick = asyncio.get_running_loop(), SENT_KICK.set
+
+    def opened() -> None:
+        try:
+            loop.call_soon_threadsafe(kick)
+        except RuntimeError:
+            pass            # the server has stopped
+
+    with opens_watching(opened):
+        await sent_tell()
+
+
+async def sent_tell() -> None:
     while True:
         try:
             live = {view: att for view, att in ATTACHED.items() if att.live}
-            if live:
-                sends = await asyncio.to_thread(
-                    sent_poll, {view: att.session for view, att in live.items()})
+            views = {view: att.session for view, att in live.items()}
+            views.update(("\0" + name, name) for name in opens_unplaced())
+            if views:
+                sends = await asyncio.to_thread(sent_poll, views)
                 for view, att in live.items():
                     if att.live:
                         sent_keep_all(sends.get(view, ()))
@@ -14921,6 +14950,7 @@ OPENS_LOCK = threading.RLock()
 # The files opened, oldest first, as opens.json has them; None until read.
 OPENS: list[dict] | None = None
 _OPENS_TAKING: list[dict] = []      # those still being copied
+_OPENS_IDS = itertools.count()
 _OPENS_REFRESHED = float("-inf")
 _OPENS_LOGGED = float("-inf")
 
@@ -15147,6 +15177,395 @@ def opens_view(view: str, session: str) -> None:
     rc, out = tmux("show-environment", "-t", f"={session}", "PATH")
     if rc == 0 and out.startswith(f"PATH={OPENS_DIR / 'bin'}{os.pathsep}"):
         tmux("set-environment", "-t", view, "PATH", out.rstrip("\n")[len("PATH="):])
+
+
+# ---- the records ----
+
+def opens_all() -> list[dict]:
+    """OPENS, read from the disk the first time. Under OPENS_LOCK."""
+    global OPENS
+    if OPENS is None:
+        try:
+            rows = json.loads((OPENS_DIR / "opens.json").read_text("utf-8"))
+            OPENS = [r for r in rows if isinstance(r, dict) and r.keys() >= {
+                "id", "srv", "pid", "thread", "ts", "group", "path", "size", "mtime", "sha"}]
+        except (OSError, ValueError, TypeError):
+            OPENS = []
+    return OPENS
+
+
+def opens_save() -> None:
+    try:
+        atomic_write(OPENS_DIR / "opens.json", json.dumps(opens_all()).encode("utf-8"), 0o600)
+    except OSError as e:
+        log(f"opened files: {e!r}")
+
+
+def opens_path(arg: str, cwd: str) -> str:
+    """The file an argument names, or ""."""
+    if arg.startswith("file://"):
+        host, slash, rest = arg[len("file://"):].partition("/")
+        if host not in ("", "localhost"):
+            return ""
+        arg = urllib.parse.unquote(slash + rest)
+    path = os.path.normpath(os.path.join(cwd, arg))
+    return (path if os.path.isabs(path) and "\0" not in path
+            and os.path.splitext(path)[1].lower() in MEDIA_TYPES else "")
+
+
+def opens_record(p: Path) -> tuple[dict | None, bool]:
+    """One record, and whether it is still being written. Anything in there may
+    have been put there by any program of the user's."""
+    try:
+        with open(os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC),
+                  "rb") as fh:
+            st = os.fstat(fh.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+                return None, False
+            raw = fh.read(OPENS_RECORD_MAX)
+    except OSError:
+        return None, False
+    *head, end = raw.split(b"\0")
+    if end != b"end":
+        return None, time.time() - st.st_mtime < 2
+    text = [os.fsdecode(x) for x in head]
+    if len(text) < 8 or text[0] != "1":
+        return None, False
+    _, tmux_, pane, thread, init, chain, cwd, *args = text
+    paths = [f for a in args[:OPENS_FILES] if (f := opens_path(a, cwd))]
+    return {"ts": st.st_mtime, "tmux": tmux_, "pane": pane,
+            "thread": thread if RESTORE_ID_RE.fullmatch(thread) else "",
+            "chain": ([int(x) for x in chain.split() if x.isdigit()]
+                      if init == opens_comm(1) else []),
+            "paths": list(dict.fromkeys(paths))}, False
+
+
+def opens_comm(pid: int) -> str:
+    try:
+        return Path(f"/proc/{pid}/comm").read_text().strip()
+    except OSError:
+        return ""
+
+
+def opens_orphan(pid: int) -> bool:
+    """Whether a process is what those without a parent are handed to."""
+    return pid <= 1 or opens_comm(pid) == "systemd"
+
+
+def opens_pane(rec: dict, panes: dict[str, dict]) -> dict | None:
+    """The pane a record is from, or None.
+
+    $TMUX_PANE says so, unless it was handed down to a process that serves other
+    panes too, such as the daemon that every Codex shares. So it is believed
+    when the pane's shell is above the process, or when what is above it says
+    nothing: its parent has ended, it is in a sandbox with a process list of its
+    own, or there is no /proc. A Codex command also says which conversation it is
+    from, and that then goes before the variable: the pane is found later, by
+    opens_sends.
+    """
+    server = rec["tmux"].split(",")
+    pane = panes.get(rec["pane"])
+    if pane is None or len(server) < 2 or server[1] != pane["srv"].partition(":")[0]:
+        return None
+    if pane["pid"] in rec["chain"]:
+        return pane
+    if rec["thread"]:
+        return None
+    return pane if not rec["chain"] or opens_orphan(rec["chain"][0]) else None
+
+
+def opens_panes() -> dict[str, dict] | None:
+    rc, out = tmux("list-panes", "-a", "-F",
+                   "#{pid}:#{start_time}\t#{pane_id}\t#{pane_pid}\t#{session_name}")
+    if rc != 0:
+        return None
+    rows = (x.split("\t", 3) for x in out.splitlines())
+    return {r[1]: {"srv": r[0], "pid": int(r[2]), "session": r[3]}
+            for r in rows if len(r) == 4 and r[2].isdigit()}
+
+
+def opens_names() -> tuple[list[Path], bool]:
+    """The records there are, oldest first, and whether that is all of them."""
+    found = []
+    for folder in (OPENS_DIR / "new", OPENS_TMP):
+        try:
+            st = os.lstat(folder)
+            if (not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid()
+                    or stat.S_IMODE(st.st_mode) & 0o077):
+                continue
+            with os.scandir(folder) as rows:
+                # By length first: 9 comes before 10 where the clock is the same.
+                found += [(e.stat(follow_symlinks=False).st_mtime_ns, len(e.name), e.path)
+                          for e in rows if not e.is_dir(follow_symlinks=False)]
+        except OSError:
+            pass
+    return [Path(p) for *_, p in sorted(found)[:OPENS_KEEP]], len(found) <= OPENS_KEEP
+
+
+def opens_take(done=lambda: None) -> bool:
+    """Read the records there are and have each file copied, `done` being called
+    after each one. True where a record was still being written.
+
+    The files are held open before anything else is looked at: what made one may
+    delete it as soon as the real program has returned.
+    """
+    names, all_ = opens_names()
+    again, taken = not all_, []
+    for p in names:
+        if len(taken) >= OPENS_HELD:
+            again = True
+            break
+        rec, busy = opens_record(p)
+        again |= busy
+        if busy:
+            continue
+        try:
+            p.unlink()
+        except OSError:
+            continue        # it would be read again and again
+        for path in rec["paths"] if rec else ():
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+            except OSError:
+                continue
+            taken.append((rec, path, fd))
+    if not taken:
+        return again
+    panes = opens_panes() or {}
+    if opens_refused(tmux("show-environment", "-g")[1]):
+        for *_, fd in taken:
+            os.close(fd)
+        return again
+    dropped = 0
+    for rec, path, fd in taken:
+        st, pane = os.fstat(fd), opens_pane(rec, panes)
+        e = {"id": f'opened-{int(rec["ts"] * 1000)}-{os.getpid()}-{next(_OPENS_IDS):06}',
+             "srv": pane["srv"] if pane else "", "pid": pane["pid"] if pane else 0,
+             "session": pane["session"] if pane else "",
+             "thread": "" if pane else rec["thread"],
+             "ts": rec["ts"], "group": "", "path": path,
+             "size": st.st_size, "mtime": st.st_mtime_ns, "sha": ""}
+        with OPENS_LOCK:
+            same = [o for o in (*opens_all(), *_OPENS_TAKING)
+                    if (o["srv"], o["pid"], o["thread"]) == (e["srv"], e["pid"], e["thread"])]
+            fits = (stat.S_ISREG(st.st_mode) and (pane or e["thread"])
+                    and not any((o["path"], o["size"], o["mtime"])
+                                == (path, e["size"], e["mtime"]) for o in same))
+            if fits and sum(abs(o["ts"] - e["ts"]) < OPENS_BURST_S for o in same) >= OPENS_BURST:
+                fits, dropped = False, dropped + 1
+            if fits:
+                _OPENS_TAKING.append(e)
+        if fits:
+            threading.Thread(target=opens_keep, args=(e, fd, done), daemon=True,
+                             name="opens-keep").start()
+        else:
+            os.close(fd)
+    global _OPENS_LOGGED
+    if dropped and time.monotonic() - _OPENS_LOGGED > OPENS_BURST_S:
+        _OPENS_LOGGED = time.monotonic()
+        log(f"opened files: more than {OPENS_BURST} in {OPENS_BURST_S:.0f} s, the rest left out")
+    return again
+
+
+def opens_forget() -> None:
+    """Drop what was opened in panes that are gone: a later one can have the
+    same process id."""
+    with OPENS_LOCK:
+        if not opens_all() or not (panes := opens_panes()):
+            return
+        alive = {(p["srv"], p["pid"]) for p in panes.values()}
+        kept = [o for o in opens_all() if (o["srv"], o["pid"]) in alive
+                or o["thread"] and o["ts"] > time.time() - 86400]
+        if len(kept) < len(opens_all()):
+            opens_all()[:] = kept
+            opens_save()
+
+
+def opens_settled(fd: int) -> os.stat_result | None:
+    """The file once nobody writes to it any more."""
+    st, until = os.fstat(fd), time.monotonic() + OPENS_SETTLE_S
+    while time.time() - st.st_mtime < OPENS_STILL_S or not st.st_size:
+        if time.monotonic() > until:
+            return None
+        time.sleep(OPENS_STILL_S / 2)
+        now = os.fstat(fd)
+        if st.st_size and (now.st_size, now.st_mtime_ns) == (st.st_size, st.st_mtime_ns):
+            break
+        st = now
+    return st
+
+
+def opens_keep(e: dict, fd: int, done) -> None:
+    """Copy one file that was opened and put it on record, unless what is in it
+    is there already: PIL, for one, writes a new file each time."""
+    try:
+        with open(fd, "rb") as src:
+            st = opens_settled(fd)
+            if st is None:
+                return
+            e.update(size=st.st_size, mtime=st.st_mtime_ns, ts=max(e["ts"], st.st_mtime))
+            sent_keep(opens_send(e), 0, src=src)
+        e["sha"] = str(sent_index_read()["sends"].get(e["id"] + "/0") or "").partition("/")[0]
+        with OPENS_LOCK:
+            rows = opens_all()
+            if e["sha"] and any(o["sha"] == e["sha"] and (o["srv"], o["pid"], o["thread"])
+                                == (e["srv"], e["pid"], e["thread"]) for o in rows):
+                return
+            rows.append(e)
+            rows.sort(key=lambda o: (o["ts"], o["id"]))
+            del rows[:-OPENS_KEEP]
+            opens_save()
+    except Exception as err:  # noqa: BLE001 (the next one is another matter)
+        log(f"opened files: {e['path']}: {err!r}")
+    finally:
+        with OPENS_LOCK:
+            _OPENS_TAKING.remove(e)
+        done()
+
+
+# ---- to the clients ----
+
+def opens_send(e: dict) -> dict:
+    return {"id": e["id"], "agent": "opened", "group": e["group"], "ts": e["ts"], "caption": "",
+            "files": [sent_file({"path": e["path"], "size": e["size"],
+                                 "content_sha256": e["sha"]}, "")]}
+
+
+def opens_known() -> dict[str, dict]:
+    with OPENS_LOCK:
+        return {} if opens_off() else {e["id"]: opens_send(e) for e in opens_all()}
+
+
+def opens_unplaced() -> list[str]:
+    """The sessions with a file nobody has put in a group yet."""
+    if opens_off():
+        return []
+    with OPENS_LOCK:
+        return list({e["session"] for e in opens_all() if e["pid"] and not e["group"]
+                     and e.get("session") and time.time() - e["ts"] < 2 * OPENS_FRESH_S})
+
+
+def opens_sends(pid: str, pane: SentPane, sends: dict) -> list[dict]:
+    """What was opened in a pane, as sends, less what is among its agent's.
+
+    Each is put in a group here, once: that of the agent's reply in progress, if
+    one is running and the file was opened just now, or that of what was opened
+    shortly before. An agent whose conversation is not known yet is waited for.
+    """
+    if opens_off():
+        return []
+    with OPENS_LOCK:
+        for e in opens_all():
+            if e["thread"] and e["thread"] == pane.sid:
+                e.update(pid=int(pid), thread="", srv=(next(
+                    (p["srv"] for p in (opens_panes() or {}).values() if p["pid"] == int(pid)), "")))
+        mine = [e for e in opens_all() if e["pid"] == int(pid)]
+        for n, e in enumerate(mine):
+            if e["group"]:
+                continue
+            fresh = time.time() - e["ts"] < OPENS_FRESH_S
+            if fresh and pane.sid and pane.source and (log_ := SENT_LOGS.get(pane.sid)) and log_.path:
+                e["group"] = pane.source.reply(log_)
+            elif fresh and pane.source and pane.agent != int(pid) and sent_alive(pane.agent):
+                continue
+            else:
+                near = next((o["group"] for o in reversed(mine[:n]) if o["group"].startswith("opened-")
+                             and e["ts"] - o["ts"] < OPENS_NEAR_S), "")
+                e["group"] = near or e["id"]
+            opens_save()
+        theirs = [(f, s["ts"]) for s in sends.values() for f in s["files"]]
+        return [opens_send(e) for e in mine if e["group"] and not any(
+            e["sha"] and f["sha"] == e["sha"]
+            or f["path"] == e["path"] and f["size"] in (None, e["size"]) and e["mtime"] <= ts * 1e9
+            for f, ts in theirs)]
+
+
+# ---- noticing ----
+
+def opens_waiter(stop: int):
+    """A function that waits up to so many seconds for a record to be written
+    or `stop` to be readable: by inotify, by kqueue, or else by the clock."""
+    folders = [OPENS_DIR / "new", OPENS_TMP]
+    if sys.platform.startswith("linux"):
+        libc = ctypes.CDLL(None, use_errno=True)
+        fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        if fd < 0:
+            raise OSError(ctypes.get_errno(), "inotify_init1")
+        events = open(fd, "rb", buffering=0)    # closed along with `wait`
+
+        def wait(timeout: float) -> None:
+            # Again each time, which changes nothing for a folder that is still
+            # the same one. IN_CLOSE_WRITE | IN_MOVED_TO | IN_ONLYDIR.
+            for folder in folders:
+                libc.inotify_add_watch(fd, os.fsencode(folder), 0x01000088)
+            if events in select.select([events, stop], [], [], timeout)[0]:
+                events.read(1 << 16)
+        return wait
+    if hasattr(select, "kqueue"):
+        kq = select.kqueue()
+        kq.control([select.kevent(stop, select.KQ_FILTER_READ, select.KQ_EV_ADD)], 0)
+        watched: dict[Path, tuple[int, int]] = {}
+
+        def wait(timeout: float) -> None:
+            for folder in folders:
+                try:
+                    ino = os.stat(folder).st_ino
+                    if folder in watched and watched[folder][1] == ino:
+                        continue
+                    if folder in watched:
+                        os.close(watched.pop(folder)[0])
+                    dirfd = os.open(folder, os.O_RDONLY | os.O_CLOEXEC)
+                except OSError:
+                    continue
+                watched[folder] = dirfd, ino
+                kq.control([select.kevent(dirfd, select.KQ_FILTER_VNODE,
+                                          select.KQ_EV_ADD | select.KQ_EV_CLEAR,
+                                          select.KQ_NOTE_WRITE)], 0)
+            kq.control(None, 8, timeout)
+        return wait
+    raise OSError(errno.ENOSYS, "no way to watch a folder")
+
+
+def opens_watch(stop: int, done) -> None:
+    """Take in records as they are written, and keep the stand-ins in line with
+    the programs there are, until `stop` can be read."""
+    def by_clock(timeout: float) -> None:
+        select.select([stop], [], [], min(timeout, SENT_POLL_S))
+
+    try:
+        wait = opens_waiter(stop)
+    except (OSError, AttributeError) as e:
+        log(f"opened files: looked for every {SENT_POLL_S} s: {e!r}")
+        wait = by_clock
+    # The first wait is short: it is what sets the watch up.
+    again = True
+    while not select.select([stop], [], [], 0)[0]:
+        try:
+            if time.monotonic() - _OPENS_REFRESHED >= OPENS_REFRESH_S:
+                opens_refresh()
+                opens_forget()
+            wait(0.02 if again else OPENS_REFRESH_S)
+            again = opens_take(done)
+        except Exception as e:  # noqa: BLE001 (the thread outlives any record)
+            log(f"opened files: {e!r}")
+            again, wait = False, by_clock
+    os.close(stop)
+
+
+@contextmanager
+def opens_watching(done):
+    """The watch, for as long as the block runs."""
+    if opens_off():
+        opens_remove()
+        yield
+        return
+    r, w = os.pipe()
+    threading.Thread(target=opens_watch, args=(r, done), daemon=True,
+                     name="opens-watch").start()
+    try:
+        yield
+    finally:
+        os.close(w)
 
 
 # ---------------------------------------------------------------------------
