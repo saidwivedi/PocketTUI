@@ -1,4 +1,5 @@
-"""Pictures Codex makes with its own tool: found in the logs it keeps, and told to the clients of the pane that made them.
+"""Pictures Codex and Gemini (agy) make with their own tools: found in the
+logs those keep, and told to the clients of the pane that made them.
 
 The records have the shape of real ones, with text and names made up. As in
 test_sent_files.py nothing runs: the panes, the processes and who holds which
@@ -18,6 +19,9 @@ from test_sent_files import SID, World, send
 T1 = "01a2c208-0000-7000-8000-000000000001"
 T2 = "01a2c208-0000-7000-8000-000000000002"
 T3 = "01a2c208-0000-7000-8000-000000000003"
+C1 = "e31800a6-0000-4000-8000-000000000001"
+C2 = "e31800a6-0000-4000-8000-000000000002"
+SUB = "fdf7871c-0000-4000-8000-000000000009"
 AT = 1798551703.0
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 100
 
@@ -409,8 +413,110 @@ def test_an_answer_is_not_asked_for_on_every_poll(world, monkeypatch):
     assert len(asked) == 1                       # then only whether it still runs
 
 
+# ---- Gemini -----------------------------------------------------------------
+
+def step(n, type_, at="2026-12-29T13:53:24Z", source="MODEL", status="DONE", **kw):
+    return line(step_index=n, source=source, type=type_, status=status, created_at=at, **kw)
+
+
+def asked(n, at="2026-12-29T13:53:24Z"):
+    return step(n, "USER_INPUT", at, "USER_EXPLICIT", content="Draw it")
+
+
+def draws(n, at="2026-12-29T13:53:29Z", tool="generate_image"):
+    return step(n, "PLANNER_RESPONSE", at, tool_calls=[
+        {"name": tool, "args": {"ImageName": "red_paper_boat", "Prompt": "a long prompt"}}])
+
+
+def result(n, *paths, at="2026-12-29T13:53:31Z", **kw):
+    return step(n, "GENERIC", at, content="Generated image is saved at x.", media=[
+        {"mime_type": "image/jpeg", "uri": f"file://{p}"} for p in paths], **kw)
+
+
+class Gemini:
+    def __init__(self, world):
+        self.w, self.root = world, world.home / ".gemini/antigravity-cli"
+        world.names[900002] = "agy"
+        world.holds[900002] = {C1}
+
+    def write(self, sid, text):
+        p = self.root / f"brain/{sid}/.system_generated/logs/transcript_full.jsonl"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "a") as fh:
+            fh.write(text)
+
+    def sub(self, sid=C1, child=SUB):
+        p = self.root / f"brain/{sid}/.system_generated/subagents/{child}.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"conversationId": child, "spawnStepIndex": 2}))
+
+    def image(self, name="red_paper_boat_1798552422327.jpg", sid=C1, at=1798552422.4):
+        p = self.root / f"brain/{sid}/{name}"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"\xff\xd8\xff" + b"0" * 50)
+        os.utime(p, (at, at))
+        return p
+
+
+@pytest.fixture
+def gem(world):
+    return Gemini(world)
+
+
 def told(world):
     return A.sent_poll({"d": "work"}, world.home, world.now)["d"]
+
+
+def test_a_picture_of_geminis_subagent_is_the_conversations(world, gem):
+    gem.write(C1, asked(0) + draws(1, tool="invoke_subagent"))
+    gem.sub()
+    p = gem.image()
+    gem.write(SUB, draws(1) + result(2, p))
+    assert world.polls(1) == {"work": [f"{SUB}-2-0"]}
+    [s] = told(world)
+    assert (s["agent"], s["caption"], s["ts"], s["files"][0]["path"]) == (
+        "gemini", "red paper boat", os.stat(p).st_mtime, str(p))
+
+
+def test_the_message_a_drawing_was_begun_under_is_its_group(world, gem):
+    gem.write(C1, asked(0) + asked(8, "2026-12-29T13:55:02Z"))
+    gem.sub()
+    gem.write(SUB, draws(1) + result(2, gem.image("a_1798552422327.jpg"),
+                                     at="2026-12-29T13:55:01Z")
+              + draws(7) + result(8, gem.image("b_1798552524422.jpg"),
+                                  at="2026-12-29T13:55:15Z"))
+    world.polls(1)
+    assert [s["group"] for s in told(world)] == [C1 + "0", C1 + "8"]
+
+
+def test_what_is_no_drawing_of_geminis_is_nothing(world, gem, tmp_path):
+    gem.write(C1, asked(0))
+    gem.sub()
+    p, out = gem.image(), tmp_path / "out.jpg"
+    out.write_bytes(b"x")
+    copy = gem.image(".tempmediaStorage/media_1.jpg")
+    gem.write(SUB, draws(1, tool="read_file") + result(2, p)       # looked at
+              + draws(3) + result(4, p, status="ERROR")
+              + draws(5) + result(6, out, copy, gem.image("x_1.jpg", C2))
+              + draws(7) + step(8, "GENERIC", media=[None, {"uri": 7}, {"uri": "https://example.net/a.jpg"}])
+              + draws(9) + step(10, "GENERIC", media="x") + step(11, "GENERIC", tool_calls=7)
+              + '{"media" half\n["media"]\n')
+    assert world.polls(2) == {"work": []}
+
+
+def test_gemini_is_followed_into_another_conversation(world, gem):
+    gem.write(C1, draws(1) + result(2, gem.image()))
+    gem.write(C2, draws(1) + result(2, gem.image("b_1798552524422.jpg", C2, 1798552524.5)))
+    assert world.polls(1) == {"work": [f"{C1}-2-0"]}
+    world.holds[900002] = {C2}
+    assert world.polls(3) == {"work": [f"{C1}-2-0", f"{C2}-2-0"]}
+
+
+@pytest.mark.parametrize("held", [set(), {C1, C2}])
+def test_a_gemini_with_no_lock_or_several_shows_nothing(world, gem, held):
+    gem.write(C1, draws(1) + result(2, gem.image()))
+    world.holds[900002] = held
+    assert world.polls(4) == {"work": []}
 
 
 # ---- beside Claude -----------------------------------------------------------

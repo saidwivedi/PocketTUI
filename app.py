@@ -13785,8 +13785,9 @@ def restore_count() -> int:
 # control frame. The log is only ever read forward: once from its start, which
 # is what finds the cards further up the scrollback, then its appended lines.
 #
-# Codex has no such tool, but it makes pictures with one of its own and writes in
-# the same kind of log where the file is. Those come as sends of one file each. SENT_AGENTS, below, has for
+# Codex and Gemini (its Antigravity CLI, agy) have no such tool, but both make
+# pictures with one of their own and write in the same kind of log where the
+# file is. Those come as sends of one file each. SENT_AGENTS, below, has for
 # each agent how to tell which conversation a pane is in and what a send looks
 # like in its log. All of these files are the agents' own: they are only read,
 # and whatever is not as expected there counts as nothing sent.
@@ -13819,6 +13820,11 @@ class SentLog:
     sends: dict = dataclasses.field(default_factory=dict)
     # Codex: the folder it works in.
     cwd: str = ""
+    # Gemini: when each message of the user's came, as (time, `turn`), whether a
+    # picture was asked for last, and the logs of its subagents by id.
+    turns: list = dataclasses.field(default_factory=list)
+    drawing: bool = False
+    parts: dict = dataclasses.field(default_factory=dict)
 
 
 @dataclasses.dataclass
@@ -14003,7 +14009,7 @@ def sent_agent_id(pid: int, home: Path) -> str:
 # another session is worse than one not shown. Every rule below that finds none
 # or several gives "".
 
-# The shortest wait between two questions to a Codex process.
+# The shortest wait between two questions to a Codex or Gemini process.
 SENT_ASK_S = 3.0
 
 # How long an answer that is only likely has to stay the same to be believed.
@@ -14365,9 +14371,99 @@ class SentCodex(SentAgent):
         sent_read(log_, SENT_CODEX_MARKS, sent_codex_feed)
 
 
+SENT_GEMINI_MARKS = (b'"USER_INPUT"', b'"tool_calls"', b'"media"')
+
+
+def sent_gemini_feed(top: SentLog, log_: SentLog, line: bytes) -> None:
+    """Take in one line of a Gemini log, that of the conversation (`top`) or of
+    one of its subagents: a message from the user, a picture asked for, or its
+    result. The agent hands drawing to a subagent, whose log then has it, while
+    the file is under the conversation. A result carrying a picture also comes
+    of looking at one, so it counts only after a call to draw."""
+    try:
+        rec = json.loads(line)
+    except ValueError:
+        return
+    if not isinstance(rec, dict):
+        return
+    at = _restore_iso_utc(rec.get("created_at")) or 0
+    if rec.get("type") == "USER_INPUT":
+        if log_ is top and rec.get("source") == "USER_EXPLICIT":
+            top.turns.append((at, str(rec.get("step_index"))))
+        return
+    calls = rec.get("tool_calls")
+    if isinstance(calls, list):
+        log_.drawing = any(isinstance(c, dict) and c.get("name") == "generate_image"
+                           for c in calls)
+        return
+    media = rec.get("media")
+    if (not log_.drawing or rec.get("type") != "GENERIC" or rec.get("status") != "DONE"
+            or not isinstance(media, list)):
+        return
+    # <the conversation>/.system_generated/logs/transcript_full.jsonl
+    home, sid = top.path.parents[2], log_.path.parents[2].name
+    for i, m in enumerate(media):
+        uri = m.get("uri") if isinstance(m, dict) else None
+        if not isinstance(uri, str) or not uri.startswith("file:///"):
+            continue
+        path = urllib.parse.unquote(uri[7:])
+        # Its copies of the pictures it has looked at are in a folder below.
+        f = sent_made(path, home) if os.path.dirname(path) == str(home) else None
+        made = f'{sid}-{rec.get("step_index")}-{i}'
+        if not f or made in top.sends:
+            continue
+        # <its name for the picture>_<epoch ms>.jpg. `created_at` is when the
+        # drawing began, the file's own time is when it was done.
+        name = re.fullmatch(r"(.*)_(\d{13})", Path(path).stem)
+        done = int(name.group(2)) / 1000 if name else at
+        try:
+            mtime = os.stat(path).st_mtime
+            done = mtime if not name or 0 <= mtime - done < 60 else done
+        except OSError:
+            pass
+        turn = next((t for start, t in reversed(top.turns) if start <= at), "")
+        top.sends[made] = {
+            "id": made, "agent": "gemini", "group": home.name + turn, "ts": done,
+            "caption": (name.group(1).replace("_", " ").strip()[:SENT_CAPTION_MAX]
+                        if name else ""),
+            "files": [f]}
+
+
+class SentGemini(SentAgent):
+    """The process holds a lock named after the conversation it is in."""
+
+    def ask(self, pane, home):
+        held, certain = sent_locks(
+            pane.agent, home / ".gemini" / "antigravity-cli" / "presence")
+        return (held.pop() if len(held) == 1 else ""), certain
+
+    def path(self, sid, home):
+        p = (home / ".gemini" / "antigravity-cli" / "brain" / sid
+             / ".system_generated" / "logs" / "transcript_full.jsonl")
+        return p if p.is_file() else None
+
+    def read(self, log_):
+        def feed(part, line):
+            sent_gemini_feed(log_, part, line)
+        brain = log_.path.parents[3]
+        sent_read(log_, SENT_GEMINI_MARKS, feed)
+        if log_.path is None:
+            return
+        try:
+            names = os.listdir(log_.path.parents[1] / "subagents")
+        except OSError:
+            return
+        for sid in (n[:-5] for n in names if n.endswith(".json")):
+            if not RESTORE_ID_RE.fullmatch(sid):
+                continue
+            part = log_.parts.setdefault(sid, SentLog())
+            part.path = brain / sid / log_.path.relative_to(log_.path.parents[2])
+            sent_read(part, SENT_GEMINI_MARKS, feed)
+
+
 # By the name of the agent's process.
 SENT_AGENTS: dict[str, SentAgent] = {
-    "claude": SentClaude(), "codex": SentCodex()}
+    "claude": SentClaude(), "codex": SentCodex(), "agy": SentGemini()}
 
 
 def sent_find(pane: SentPane, pid: str, tree: dict) -> None:
