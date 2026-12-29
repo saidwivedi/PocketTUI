@@ -91,7 +91,7 @@ phone (PWA, xterm.js)  ⇄  websocket  ⇄  app.py (FastAPI, on your machine)  �
 
 The web app at pockettui.com/app is a static shell — it asks for your machine's address on first run and stores it locally. The server (`app.py`) lists your tmux sessions, attaches through a PTY, and serves tapped image/video files. That's the whole system: one Python file, one HTML file, and tmux doing what tmux does.
 
-Useful environment variables: `PORT` (default 5560), `POCKETTUI_DIR` (install dir), `POCKETTUI_PATH_REWRITES` (`src:dst[,src:dst]` prefix rewrites for remote-mounted storage whose local mount point differs).
+Useful environment variables: `PORT` (default 5560), `POCKETTUI_DIR` (install dir), `POCKETTUI_PATH_REWRITES` (`src:dst[,src:dst]` prefix rewrites for remote-mounted storage whose local mount point differs), `POCKETTUI_OPENS=0` (off switch for showing the pictures that programs open on the computer; also works from a shell's own environment, or for all of tmux with `set-environment -g POCKETTUI_OPENS 0` in `.tmux.conf`).
 
 ## Privacy
 
