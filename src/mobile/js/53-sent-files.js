@@ -477,6 +477,7 @@ function syncFilesKey() {
   filesKeyAsking = !filesKeyAsking;
   const b = $("keybar").querySelector(".k-files");
   if (b) dressFilesKey(b);
+  syncFilesKeyOn();
 }
 pillQuery.addEventListener("change", syncFilesKey);
 
@@ -484,6 +485,7 @@ function sentPopOn() { return $("files-pop").classList.contains("show"); }
 
 function filesKeyPressed() {
   if (!filesKeyAsks()) { openFilesAtCwd(); return; }
+  if (sentSheetOn()) { showSheet(false); return; }
   if (sentPopOn()) { sentPopShow(false); return; }
   sentPopFill();
   sentPopShow(true);
@@ -493,10 +495,21 @@ function filesKeyPressed() {
 function sentPopShow(on) {
   $("files-pop").classList.toggle("show", on);
   $("files-pop-scrim").classList.toggle("show", on);
-  for (const k of $("keybar").querySelectorAll(".k-files")) {
-    k.classList.toggle("on", on);
-    k.setAttribute("aria-expanded", String(on));
-  }
+  syncFilesKeyOn();
+}
+
+// The key is lit for as long as something it opened is up, the row or the
+// sheet, and a tap on it then puts that away. For the sheet it is the scrim
+// that takes the tap, as it does over the whole bar: it is only clear there,
+// and stays so while it fades.
+function syncFilesKeyOn() {
+  const sheet = sentSheetOn() && filesKeyAsking, on = sentPopOn() || sheet;
+  const scrim = $("sheet-scrim").classList;
+  if (scrim.contains("show")) scrim.toggle("over-bar", sheet);
+  const k = $("keybar").querySelector(".k-files");
+  if (!k || !filesKeyAsking) return;
+  k.classList.toggle("on", on);
+  k.setAttribute("aria-expanded", String(on));
 }
 
 function sentPopFill() {
@@ -513,7 +526,7 @@ function sentPopFill() {
 function sentPlace() {
   const scr = $("screen-term").getBoundingClientRect(), bar = $("keybar").getBoundingClientRect();
   if (!scr.height) return;
-  $("sheet-sent").style.setProperty("--bar-top", bar.top + "px");
+  for (const id of ["sheet-sent", "sheet-scrim"]) $(id).style.setProperty("--bar-top", bar.top + "px");
   $("sheet-sent").style.setProperty("--sent-max", Math.round((bar.top - scr.top) * 0.75) + "px");
   const pop = $("files-pop");
   pop.style.left = (bar.left - scr.left) + "px";
@@ -529,8 +542,8 @@ function sentPlace() {
   scrim.addEventListener("click", () => sentPopShow(false));
   $("btn-pop-sent").addEventListener("click", () => {
     if ($("btn-pop-sent").getAttribute("aria-disabled") === "true") return;
-    sentPopShow(false);
     sentSheetOpen();
+    sentPopShow(false);
   });
   $("btn-pop-files").addEventListener("click", () => { sentPopShow(false); openFilesAtCwd(); });
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(sentPlace).observe($("term-host"));

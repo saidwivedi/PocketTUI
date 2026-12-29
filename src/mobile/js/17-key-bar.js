@@ -83,6 +83,8 @@ function dressFilesKey(b) {
   b.replaceChildren(svgIcon(filesKeyAsking ? "i-image" : "i-folder"));
   b.setAttribute("aria-label", filesKeyAsking ? "Files: sent by Claude, or the file browser"
                                               : "Browse files in the session's folder");
+  if (filesKeyAsking) b.setAttribute("aria-expanded", "false");
+  else b.removeAttribute("aria-expanded");
 }
 
 // Session-only, deliberately not persisted. Expanding is a per-task gesture — you

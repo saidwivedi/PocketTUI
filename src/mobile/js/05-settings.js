@@ -30,6 +30,7 @@ function showSheet(on, id="sheet-settings") {
   if (dbgRecHeld && !(on && id === "sheet-report")) dbgRecDiscard();
   for (const s of SHEET_IDS) $(s).classList.toggle("show", on && id === s);
   $("sheet-scrim").classList.toggle("show", on);
+  syncFilesKeyOn();
 }
 
 // A hardware keyboard's Escape puts away whichever sheet is open, and it does

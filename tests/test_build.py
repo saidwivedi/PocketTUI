@@ -1826,19 +1826,45 @@ def test_the_files_key_shows_what_it_does(doc, tmp_path):
                                        "function syncFilesKey(", "function filesKeyPressed(")]) + """
 let demoMode = false, caps = null, icon = "", did = "";
 const pillQuery = { matches: false }, svgIcon = (n) => n, hasCapStrict = (n) => !!caps && !!caps[n];
-const key = { replaceChildren: (i) => { icon = i; }, setAttribute: (k, v) => { key[k] = v; } };
+const key = { replaceChildren: (i) => { icon = i; }, setAttribute: (k, v) => { key[k] = v; },
+              removeAttribute: (k) => { delete key[k]; } };
+const syncFilesKeyOn = () => {};
 const $ = () => ({ querySelector: () => key });
 const openFilesAtCwd = () => { did = "explorer"; }, sentPopShow = () => { did = "asks"; };
 const sentPopOn = () => false, sentSheetOn = () => false, sentPopFill = () => {}, sentPlace = () => {};
 dressFilesKey(key);
 const got = [];
-const now = () => { syncFilesKey(); filesKeyPressed(); got.push([icon, did, /Claude/.test(key["aria-label"])]); };
+const now = () => { syncFilesKey(); filesKeyPressed(); got.push([icon, did, /Claude/.test(key["aria-label"]), key["aria-expanded"] || ""]); };
 now(); caps = { sent_files: true }; now(); pillQuery.matches = true; now(); pillQuery.matches = false; now();
 demoMode = true; now(); demoMode = false; caps = {}; now();
 console.log(JSON.stringify(got));
 """)
-    asks, opens = ["i-image", "asks", True], ["i-folder", "explorer", False]
+    asks, opens = ["i-image", "asks", True, "false"], ["i-folder", "explorer", False, ""]
     assert out == [opens, asks, opens, asks, opens, opens]
+
+
+def test_the_files_key_is_lit_while_what_it_opened_is_up(doc, tmp_path):
+    out = _node_json(tmp_path, "lit.mjs", _js_chunk(doc, "function syncFilesKeyOn(")
+                     + _js_chunk(doc, "function filesKeyPressed(") + """
+let pop = false, sheet = false, filesKeyAsking = true, opened = 0;
+const set = (on) => ({ contains: (c) => on.has(c), toggle: (c, v) => { v ? on.add(c) : on.delete(c); } });
+const lit = new Set(), scrim = new Set(["show"]), key = { classList: set(lit), setAttribute: (k, v) => { key[k] = v; } };
+const $ = (id) => (id === "keybar" ? { querySelector: () => key } : { classList: set(scrim) });
+const sentPopOn = () => pop, sentSheetOn = () => sheet, filesKeyAsks = () => filesKeyAsking;
+const sentPopFill = () => {}, sentPlace = () => {}, openFilesAtCwd = () => { opened++; };
+const sentPopShow = (on) => { pop = on; syncFilesKeyOn(); }, showSheet = (on) => { sheet = on; syncFilesKeyOn(); };
+const got = [], now = () => got.push([pop, sheet, lit.has("on"), key["aria-expanded"], scrim.has("over-bar")]);
+filesKeyPressed(); now();
+showSheet(true); sentPopShow(false); now();
+filesKeyPressed(); now();
+filesKeyPressed(); now(); filesKeyPressed(); now();
+filesKeyAsking = false; showSheet(true); now();
+console.log(JSON.stringify({ got, opened }));
+""")
+    row, off = [True, False, True, "true", False], [False, False, False, "false", False]
+    # The last: the laptop's dialog, opened from the explorer's menu.
+    assert out == {"got": [row, [False, True, True, "true", True], off, row, off,
+                           [False, True, False, "false", False]], "opened": 0}
 
 
 def test_a_tap_on_a_sent_file_is_dropped_once_the_session_changed(doc, tmp_path):
