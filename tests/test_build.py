@@ -1817,6 +1817,41 @@ console.log(JSON.stringify({ got, gone, unmeasured }));
     assert out["gone"] == [True, False, False] and out["unmeasured"] == [True, True]
 
 
+def test_minimizing_the_sheet_brings_the_bar_back(doc, tmp_path):
+    """Whatever had taken it down, the cross or the day's end; and it stays
+    until the cross, which is remembered as ever."""
+    out = _node_json(tmp_path, "min.mjs", "\n".join(_js_chunk(doc, h) for h in (
+        "const SENT_FRESH_MS", "const SENT_QUIET_KEY", "const SENT_QUIET_MAX",
+        "function sentQuiet(", "function sentHush(", "function sentUnhush(",
+        "function sentWanted(", "function sentSheetMin(")) + """
+const kept = {}, localStorage = { getItem: (k) => kept[k], setItem: (k, v) => { kept[k] = v; } };
+let sentAsked = false, sentUp = false, room = true, sheet = true, told = 0, hours = 1, files = [{ s: { live: true } }];
+const list = [], sentList = () => list, sentAt = new Map(), sentId = () => "";
+const sentSync = () => { sentUp = sentWanted(list.at(-1), files); };
+const showSheet = (on) => { sheet = on; }, toast = () => { told++; };
+const $ = () => ({ classList: { contains: () => sentUp && room } });
+const send = (id) => { list.push({ id, ts: Date.now() / 1000 - hours * 3600 }); };
+const cross = () => { sentAsked = false; sentHush(list.at(-1)); sentSync(); };
+const reload = () => { sentAsked = false; sentSync(); };
+const got = {}, up = (k) => { got[k] = sentUp; };
+send("1"); sentSync(); up("sent"); cross(); up("cross");
+showSheet(false); sentSync(); up("the sheet's own cross");
+sentSheetMin(); up("minimized"); got.sheet = sheet; sentSync(); up("a later sync"); reload(); up("reloaded");
+cross(); up("cross again"); reload(); up("and reloaded");
+list.length = 0; hours = 30; send("2"); reload(); up("old"); sentSheetMin(); sentSync(); up("old, minimized");
+cross(); up("old, cross"); sentSheetMin(); reload(); up("old, reloaded");
+got.told = told; room = false; sentSheetMin(); up("no room"); files = []; sentSheetMin(); up("all gone");
+got.toldAfter = told;
+console.log(JSON.stringify(got));
+""")
+    assert out == {"sent": True, "cross": False, "the sheet's own cross": False,
+                   "minimized": True, "sheet": False, "a later sync": True, "reloaded": True,
+                   "cross again": False, "and reloaded": False,
+                   "old": False, "old, minimized": True, "old, cross": False,
+                   "old, reloaded": False, "told": 0, "no room": True, "all gone": False,
+                   "toldAfter": 2}
+
+
 def test_the_files_key_shows_what_it_does(doc, tmp_path):
     """A picture where it asks which files; the folder, and straight to the
     explorer, in the pill, in the demo and on a server without the sends."""

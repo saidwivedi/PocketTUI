@@ -588,11 +588,14 @@
     <div class="sel-handle" id="sel-handle-end" role="slider" aria-label="Selection end"></div>
   </div>
   <!-- What Claude Code has sent in this session (53-sent-files.js), in a strip
-       that scrolls; the cross stays put. -->
+       that scrolls; the keys at its end stay put. -->
   <div id="sent-bar" role="status" aria-live="polite" aria-atomic="false">
     <div id="sent-strip"></div>
     <button type="button" id="sent-get" hidden><svg aria-hidden="true"><use href="#i-download"/></svg></button>
-    <button type="button" id="sent-dismiss" aria-label="Dismiss"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    <div class="sent-keys">
+      <button type="button" id="sent-max" aria-label="Maximize" title="Maximize"><svg aria-hidden="true"><use href="#i-chev-up"/></svg></button>
+      <button type="button" id="sent-dismiss" aria-label="Dismiss" title="Dismiss"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
   </div>
   <!-- A recorded take whose upload failed for a reason that was not the engine's
        fault is kept, and this is where it is offered back. Above the compose
@@ -1782,6 +1785,7 @@
 <!-- Every file Claude has sent in the session (53-sent-files.js). -->
 <div class="sheet" id="sheet-sent" role="dialog" aria-modal="true" aria-labelledby="sent-title">
   <h2 id="sent-title">Sent by Claude</h2>
+  <button type="button" class="icon-btn" id="btn-sent-min" aria-label="Minimize" title="Minimize"><svg><use href="#i-chev-down"/></svg></button>
   <button type="button" class="icon-btn" id="btn-sent-close" aria-label="Close"><svg><use href="#i-close"/></svg></button>
   <div id="sent-list"></div>
 </div>

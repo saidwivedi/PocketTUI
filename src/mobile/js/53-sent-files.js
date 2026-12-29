@@ -7,12 +7,12 @@
 // frames (sent_loop, app.py): all of the session's on every attach, then each
 // as it is made. What came since the user's last message is one group, which
 // the server names on every send. They are all in a bar between the terminal
-// and the composer, which each send brings up and the cross puts away; where
-// the explorer is docked beside the terminal, a tab there takes a new file
-// first. They are in the "Sent by Claude" sheet too, and are what a tap on a
-// card is matched against (sentLinksOn, 08-links.js). The server keeps a copy
-// of each and says which file to open (sentWhere). A server too old to push
-// them leaves all of this empty.
+// and the composer, which each send and the "Sent by Claude" sheet's minimize
+// key bring up and the cross puts away; where the explorer is docked beside the
+// terminal, a tab there takes a new file first. They are in that sheet too, and
+// are what a tap on a card is matched against (sentLinksOn, 08-links.js). The
+// server keeps a copy of each and says which file to open (sentWhere). A server
+// too old to push them leaves all of this empty.
 
 // How old a send may be and still raise the bar on a device seeing it first.
 const SENT_FRESH_MS = 24 * 3600 * 1000;
@@ -26,6 +26,7 @@ let sentKey = "";
 
 function sentOpened(name) {
   sentShut();
+  sentAsked = false;
   sentKey = demoMode ? "" : unreadProfileKey() + " " + (sessionKey(name) || name);
   sentSync();
   sentRecheck();
@@ -69,6 +70,11 @@ function sentHush(s) {
   try {
     localStorage.setItem(SENT_QUIET_KEY,
                          JSON.stringify(sentQuiet().concat(s.id).slice(-SENT_QUIET_MAX)));
+  } catch (e) {}
+}
+function sentUnhush(s) {
+  try {
+    localStorage.setItem(SENT_QUIET_KEY, JSON.stringify(sentQuiet().filter((id) => id !== s.id)));
   } catch (e) {}
 }
 
@@ -174,6 +180,7 @@ async function sentDock(s, i) {
 // ---- the bar -----------------------------------------------------------------
 
 let sentUp = false;            // whether it is up, room allowing (sentRoom)
+let sentAsked = false;         // it was asked for by hand, until the cross or another session
 const sentTried = new Set();   // sends the docked pane has been offered
 
 function sentList() { return sentSends.get(sentKey) || []; }
@@ -196,6 +203,14 @@ function sentStripFiles(list) {
     const at = sentAt.get(sentId(x));
     return !at || at.state !== "gone";
   })).flat();
+}
+
+// Whether the bar is to be up, for the newest send and the strip's files. One
+// not yet known to be there raises it only if it was sent just now.
+function sentWanted(last, files) {
+  if (sentAsked) return files.length > 0;
+  return !!last && Date.now() - last.ts * 1000 < SENT_FRESH_MS && !sentQuiet().includes(last.id)
+    && files.some((x) => x.s.live || sentAt.get(sentId(x)));
 }
 
 // The bar brought in line with the session on screen. Rows leave or come back
@@ -221,12 +236,8 @@ function sentSync() {
   const files = sentStripFiles(list);
   const ask = files.filter((x) => !sentAt.has(sentId(x)));
   if (ask.length) sentAsk(ask).then(() => { if (key === sentKey) sentSync(); });
-  // While the pane is taking the newest one, the bar stays as it is. A file not
-  // yet known to be there raises it only if it was sent just now.
-  if (!last || sentDocking !== last.id) {
-    sentUp = !!last && Date.now() - last.ts * 1000 < SENT_FRESH_MS && !sentQuiet().includes(last.id)
-      && files.some((x) => x.s.live || sentAt.get(sentId(x)));
-  }
+  // While the pane is taking the newest one, the bar stays as it is.
+  if (!last || sentDocking !== last.id) sentUp = sentWanted(last, files);
   // A flex sibling of the terminal, like the strip below it.
   if (sentRoom()) refit(0);
   sentFill(files);
@@ -400,8 +411,10 @@ const SENT_HINT_KEY = "pockettui_sent_hint_seen";
     if (!e.deltaX) strip.scrollLeft += e.deltaY * (e.deltaMode ? 20 : 1);
   }, { passive: true });
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(sentMore).observe(strip);
+  $("sent-max").addEventListener("click", sentSheetOpen);
   $("sent-dismiss").addEventListener("click", () => {
     const list = sentList();
+    sentAsked = false;
     sentHush(list[list.length - 1]);
     sentSync();
     try {
@@ -414,7 +427,8 @@ const SENT_HINT_KEY = "pockettui_sent_hint_seen";
 })();
 
 // ---- everything sent in the session ------------------------------------------
-// Opened by the files key's pop-up below and the docked explorer's more menu.
+// Opened by the bar's maximize key, the files key's pop-up below and the docked
+// explorer's more menu.
 
 let sentSheetThumbs = null;    // those of the fill on screen (sentLazy)
 function sentSheetOn() { return $("sheet-sent").classList.contains("show"); }
@@ -427,6 +441,18 @@ function sentSheetOpen() {
   sentPlace();
   showSheet(true, "sheet-sent");
   sentRecheck();
+}
+
+// The sheet put away into the bar, whatever had taken that down.
+function sentSheetMin() {
+  const list = sentList();
+  sentAsked = true;
+  if (list.length) sentUnhush(list[list.length - 1]);
+  showSheet(false);
+  sentSync();
+  if ($("sent-bar").classList.contains("show")) return;
+  toast(sentUp ? "No room for the pictures here. They show once there is."
+               : "None of these files is there any more", 3200);
 }
 
 // Newest group first. Thumbnails are asked for as they come into view, and not
@@ -553,6 +579,7 @@ function sentPlace() {
     e.stopImmediatePropagation();
     sentPopShow(false);
   }, true);
+  $("btn-sent-min").addEventListener("click", sentSheetMin);
   $("btn-sent-close").addEventListener("click", () => showSheet(false));
 })();
 
