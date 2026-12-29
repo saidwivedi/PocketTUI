@@ -989,6 +989,7 @@ function filesClearListing() {{}}
 function syncRefBar() {{}}
 function syncRefActions() {{}}
 function syncChrome() {{}}
+function countOpen() {{}}
 function cachedListing() {{ return null; }}
 function applyListing() {{}}
 function loadDir() {{ return Promise.resolve(true); }}
@@ -3371,9 +3372,10 @@ console.log(JSON.stringify({ inRepo, asked }));
 # ---- the anonymous usage summary (45-usage.js) ------------------------------
 
 USAGE_HOOKS = (
-    ("function openExplorer(path, opts) {", "explorer"),
+    ("function countOpen(opts) {", "explorer"),
     ("function openBrowser(url, tabs, at, id, opts) {", "browser"),
     ("function toggleDiffPane() {", "diff"),
+    ("function sideMenuPick(from, type) {", "diff"),
     ("function sideClaim(id, opts) {", "side2"),
     ("function startRecording() {", "voice"),
     ("function openSettings(firstRun, tab) {", "settings"),
@@ -3389,6 +3391,178 @@ USAGE_HOOKS = (
 @pytest.mark.parametrize("head,key", USAGE_HOOKS, ids=[h[0] for h in USAGE_HOOKS])
 def test_each_way_in_is_counted(doc, head, key):
     assert f'usageCount("{key}")' in _js_chunk(doc, head)
+
+
+def _usage_counters(doc):
+    at = doc.index("\nconst usageCounts") + 1
+    return doc[at:doc.index("\n", doc.index("function usageCount(", at)) + 1]
+
+
+def _pane_opens_harness(doc):
+    """The real ways in to the explorer and the diff pane, over the real column
+    (26-side-pane.js). Each factory keeps its own closure, as in the shell: the
+    explorer's inner openExplorer has the name of the app-wide one. Only the
+    listing, the layout and the network are stubs."""
+    side = "\n".join(_js_chunk(doc, h) for h in (
+        "function sideType(id) {", "function sideFreeId(type) {",
+        "function sideCreate(type) {", "function sideFocusedOf(type) {",
+        "function sideClaim(id, opts) {", "function sideDrop(id) {",
+        "function sideBootOpen(id, rec) {", "function sideMenuPick(from, type) {"))
+    files = "\n".join(_js_chunk(doc, h) for h in (
+        "async function openBeside(path, opts) {", "function countOpen(opts) {",
+        "function openExplorer(path, opts, primed) {",
+        "function openDockedFiles(path, opts, primed) {",
+        "function closeDockedFiles() {", "function followSession() {",
+        "async function filesOpenAtCwd(opts) {", "async function openPath(path) {"))
+    diff = _js_chunk(doc, "function diffSetOpen(open, rec, opts) {")
+    ways = "\n".join(_js_chunk(doc, h) for h in (
+        "function filesPaneAt(id) {", "function openExplorer(path, opts) {",
+        "function openPathInExplorer(path) {", "function openFilesAtCwd() {",
+        "function filesOpenAtCwd(id, opts) {", "function filesFollowSession(id) {",
+        "function closeDockedFiles(id) {", "function diffPaneAt(id) {",
+        "function diffSetOpen(open, id, rec, opts) {", "function toggleDiffPane() {"))
+    return _usage_counters(doc) + """
+const mkEl = () => { const c = new Set(); return { style: {}, classList: {
+  add: (...n) => n.forEach((x) => c.add(x)), remove: (...n) => n.forEach((x) => c.delete(x)),
+  contains: (n) => c.has(n), toggle: (n, v) => { if (v) c.add(n); else c.delete(n); } } }; };
+const els = {};
+const $ = (id) => els[id] || (els[id] = mkEl());
+const nop = () => {};
+let wide = true, currentSession = "s", cwdWait = null;
+const isWideLayout = () => wide;
+const cfg = {}, history = { pushState: nop }, location = { href: "" };
+const dbg = nop, toast = nop, syncChrome = nop, refit = nop, wsTermSync = nop;
+const sideRemember = nop, sideLayout = nop, applySideWidth = nop, applySideSplit = nop;
+const sideMainW = () => 1000, sideSetExpanded = nop, openBrowser = nop;
+const sideMakers = {}, sideInst = {}, sideFocus = {};
+let sideRows = [], sideWidth = 0, sideFull = null;
+async function fetchPaneCwd() { await cwdWait; return "/h"; }
+async function resolveFsPath(p) {
+  if (p === "/gone") throw new Error("not_found");
+  return p.endsWith("/") ? { kind: "dir", path: p } : { kind: "file", dir: "/h", entry: {} };
+}
+const filesLastDir = () => "", forgetFilesDir = nop, fsList = nop;
+const filesPanes = {}, diffPanes = {};
+""" + side + """
+function makeFilesPane(id) {
+  const root = mkEl(), q = () => mkEl();
+  let filesDocked = false, filesOrigin = null, filesStack = [], filesHeldAt = "";
+  let filesSyncedCwd = "", filesPath = "", ws = null, codeRow = null;
+  const syncFilesExpand = nop, filesHistoryEnd = nop, closeFilesMenus = nop, openEntry = nop;
+  const closePathEdit = nop, clearRefState = nop, filesClearListing = nop, dropRow = nop;
+  const loadDir = async (p) => { filesPath = p; return true; }, navigateDir = loadDir;
+""" + files + """
+  sideInst[id] = { close: () => closeDockedFiles(), setExpanded: nop };
+  return filesPanes[id] = { open: openExplorer, openPath, openAtCwd: filesOpenAtCwd, followSession,
+    openBeside, openTab: async () => ({}), closeDocked: closeDockedFiles, fileShown: () => "",
+    isDocked: () => filesDocked, isOpen: () => root.classList.contains("active"),
+    path: () => filesPath,
+    leave: () => { root.classList.remove("active"); $("screen-term").classList.add("active"); } };
+}
+function makeDiffPane(id) {
+  const root = mkEl();
+  let diffOpen = false, diffTab = "tracked";
+  const syncDiffOpen = nop, diffRememberTab = nop, diffPoll = nop, syncDiffTabs = nop;
+""" + diff + """
+  sideInst[id] = { close: () => diffSetOpen(false), setExpanded: nop };
+  return diffPanes[id] = { setOpen: diffSetOpen, isOpen: () => diffOpen };
+}
+const filesMakeAt = makeFilesPane, diffMakeAt = makeDiffPane;
+""" + ways + """
+sideMakers.files = (id) => !!filesPaneAt(id);
+sideMakers.diff = (id) => !!diffPaneAt(id);
+makeFilesPane("files"); makeDiffPane("diff");
+$("screen-term").classList.add("active");
+// Let every open that is a cwd or a path lookup away land.
+const settle = () => new Promise((r) => setTimeout(r, 5));
+const clear = () => { for (const id of sideRows.slice()) sideInst[id].close(); };
+const got = {};
+async function step(name, act) {
+  const e = usageCounts.explorer, d = usageCounts.diff;
+  await act();
+  await settle();
+  got[name] = [usageCounts.explorer - e, usageCounts.diff - d, sideRows.join(" ")];
+}
+"""
+
+
+def test_every_open_of_the_explorer_and_the_diff_pane_counts_once(doc, tmp_path):
+    """The folder key, a path in the terminal and the split menu opened panes
+    the summary never heard of (2 visits each in 90 days). One count per open
+    the user asked for: none for a close, a restore, a pane already open or an
+    open that did not happen."""
+    out = _node_json(tmp_path, "opens.mjs", _pane_opens_harness(doc) + """
+await step("key", () => openFilesAtCwd());
+await step("key closes", () => openFilesAtCwd());
+let land;
+cwdWait = new Promise((r) => { land = r; });
+await step("key twice while the cwd is asked", () => { openFilesAtCwd(); openFilesAtCwd(); land(); });
+await step("path in an open pane", () => openPathInExplorer("/h/d/"));
+clear();
+await step("folder path", () => openPathInExplorer("/h/d/"));
+clear();
+await step("file path", () => openPathInExplorer("/h/a.py"));
+clear();
+await step("missing path", () => openPathInExplorer("/gone"));
+await step("rail moved on", () => { openFilesAtCwd(); currentSession = "t"; });
+await step("chord", () => toggleDiffPane());
+await step("split files", () => sideMenuPick("diff", "files"));
+await step("chord closes", () => toggleDiffPane());
+await step("split diff", () => sideMenuPick("files", "diff"));
+clear();
+await step("split files twice", async () => {
+  sideMenuPick("files", "files"); await settle(); sideMenuPick("files", "files"); });
+clear();
+await step("split diff twice", () => { sideMenuPick("", "diff"); sideMenuPick("diff", "diff"); });
+// Both rows hold unsaved work, so the column turns the arrival away.
+const shut = ["diff", "diff#2"].map((id) => [id, sideInst[id].close]);
+for (const [id] of shut) sideInst[id].close = nop;
+await step("refused files", () => openFilesAtCwd());
+for (const [id, close] of shut) sideInst[id].close = close;
+clear();
+await step("boot files and diff", () => { sideBootOpen("files"); sideBootOpen("diff", null); });
+clear();
+await step("boot copies", () => { sideBootOpen("files#2"); sideBootOpen("diff#2", null); });
+clear();
+await step("switch back", () => { diffSetOpen(true, "diff"); });
+clear();
+sideBootOpen("files");
+await settle();
+await step("code beside a brief", () => filesPanes.files.openBeside("/h/a.py"));
+clear();
+wide = false;
+await step("phone key", () => openFilesAtCwd());
+filesPanes.files.leave();
+await step("phone path", () => openPathInExplorer("/h/a.py"));
+filesPanes.files.leave();
+$("screen-term").classList.remove("active");
+await step("session list folder", () => openExplorer(""));
+console.log(JSON.stringify(got));
+""")
+    assert out == {
+        "key": [1, 0, "files"],
+        "key closes": [0, 0, ""],
+        "key twice while the cwd is asked": [1, 0, "files"],
+        "path in an open pane": [0, 0, "files"],
+        "folder path": [1, 0, "files"],
+        "file path": [1, 0, "files"],
+        "missing path": [0, 0, ""],
+        "rail moved on": [0, 0, ""],
+        "chord": [0, 1, "diff"],
+        "split files": [1, 0, "diff files"],
+        "chord closes": [0, 0, "files"],
+        "split diff": [0, 1, "files diff"],
+        "split files twice": [2, 0, "files files#2"],
+        "split diff twice": [0, 2, "diff diff#2"],
+        "refused files": [0, 0, "diff diff#2"],
+        "boot files and diff": [0, 0, "diff files"],
+        "boot copies": [0, 0, "diff#2 files#2"],
+        "switch back": [0, 0, "diff"],
+        "code beside a brief": [0, 0, "files files#2"],
+        "phone key": [1, 0, ""],
+        "phone path": [1, 0, ""],
+        "session list folder": [1, 0, ""],
+    }
 
 
 def test_sessions_seen_and_reconnects_are_counted(doc):
@@ -3413,8 +3587,7 @@ def _usage_harness(doc, text_version=None):
     the one shown, and the load-time timer is parked in `timers` rather than
     run. `text_version` rewrites the question's version constant, standing in
     for a later build that changed the wording."""
-    counters = doc[doc.index("\nconst usageCounts") + 1:]
-    counters = counters[:counters.index("\n", counters.index("function usageCount(")) + 1]
+    counters = _usage_counters(doc)
     keys = doc[doc.index("  // The anonymous usage summary (45-usage.js)."):]
     keys = keys[:keys.index("\n};\n")]
     frag = (SRC / "js" / "45-usage.js").read_text(encoding="utf-8")

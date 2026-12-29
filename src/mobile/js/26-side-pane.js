@@ -450,7 +450,7 @@ function sideMenuPick(from, type) {
   const id = up ? sideCreate(type) : type;
   if (!id) return;
   const opts = { keep: from };
-  if (type === "diff") diffSetOpen(true, id, null, opts);
+  if (type === "diff") { if (diffSetOpen(true, id, null, opts)) usageCount("diff"); }
   else if (type === "files") filesOpenAtCwd(id, opts);
   else openBrowser("", null, 0, id, opts);
 }

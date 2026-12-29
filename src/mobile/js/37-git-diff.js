@@ -1129,7 +1129,7 @@ function diffSetOpen(open, id, rec, opts) {
 function toggleDiffPane() {
   const id = sideFocusedOf("diff");
   if (id) diffSetOpen(false, id);
-  else { usageCount("diff"); diffSetOpen(true); }
+  else if (diffSetOpen(true)) usageCount("diff");
 }
 
 // The pane is a view of one computer's repo, so a switch to another closes every

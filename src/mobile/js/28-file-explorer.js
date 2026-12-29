@@ -671,7 +671,8 @@ async function openBeside(path, opts) {
   if (!row && sideRows.length < 2) {
     const made = sideCreate("files");
     if (made && made !== id
-        && await filesPanes[made].open(path.slice(0, path.lastIndexOf("/")) || "/", { keep: id })
+        && await filesPanes[made].open(path.slice(0, path.lastIndexOf("/")) || "/",
+                                       { keep: id, uncounted: true })
         && filesPanes[made].isDocked()) row = { id: made, made: true };
   }
   if (!row) return false;
@@ -693,6 +694,14 @@ function dropRow(row) {
 // A folder this pane wrote to, for the tree and the badges to catch up with.
 function wsWrote(dir) {
   if (ws) { ws.refreshDir(dir); ws.kickStatus(); }
+}
+
+// Counted where the pane comes up rather than at each way in: a second press
+// while the cwd is still being asked for, or a path tapped into a pane already
+// open, is not another open. `opts.uncounted` marks the opens nobody asked for,
+// a restore's (followSession) and the row made for a brief's code (openBeside).
+function countOpen(opts) {
+  if (!opts || !opts.uncounted) usageCount("explorer");
 }
 
 function openExplorer(path, opts, primed) {
@@ -720,6 +729,7 @@ function openExplorer(path, opts, primed) {
     // openExplorer.
     q("btn-files-term").style.display = filesOrigin === "screen-term" ? "" : "none";
     root.classList.add("active");
+    countOpen(opts);
     syncChrome();
     filesStack = [];         // seeded once loadDir below resolves the real path
     history.pushState({ files: true }, "", location.href);
@@ -844,6 +854,7 @@ function openDockedFiles(path, opts, primed) {
   root.classList.add("active");
   syncFilesExpand();
   if (already) return navigateDir(path, primed);
+  countOpen(opts);
   filesStack = [];           // seeded once loadDir below resolves the real path
   return loadDir(path, primed);
 }
@@ -958,7 +969,7 @@ function followSession() {
   // Handed back because the claim it makes is a round trip away: the cwd has to
   // answer before the row is in the column, and the restore that called this
   // has an order to put the rows in once it is (sideOrder, 26-side-pane.js).
-  return filesOpenAtCwd();
+  return filesOpenAtCwd({ uncounted: true });
 }
 
 // ---- putting the whole view away (see fileViews in 09-image-viewer.js) ------
@@ -3246,7 +3257,6 @@ sideMakers.files = (id) => !!filesPaneAt(id);
 // button on the session list, a path tapped in the terminal, the editor's parent
 // folder. With nothing pressed in it is the markup's own pane.
 function openExplorer(path, opts) {
-  usageCount("explorer");
   const pane = filesPanes[sideFocusedOf("files")] || filesPanes.files;
   return pane.open(path, opts);
 }
