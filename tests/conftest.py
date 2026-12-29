@@ -52,3 +52,18 @@ def private_sent_dir(monkeypatch, tmp_path_factory):
     app = sys.modules.get("app")
     if app is not None and hasattr(app, "SENT_DIR"):
         monkeypatch.setattr(app, "SENT_DIR", tmp_path_factory.mktemp("kept") / "sent")
+
+
+# The stand-ins for the programs that open pictures, under ~/.pockettui/opens,
+# are in the PATH of the sessions of the installed service. Off, as a user turns
+# them off, but for the tests that are about them.
+@pytest.fixture(autouse=True)
+def private_opens(monkeypatch, tmp_path_factory):
+    monkeypatch.setenv("POCKETTUI_OPENS", "0")
+    app = sys.modules.get("app")
+    if app is not None and hasattr(app, "OPENS_DIR"):
+        home = tmp_path_factory.mktemp("opens")
+        monkeypatch.setattr(app, "OPENS_DIR", home / "opens")
+        monkeypatch.setattr(app, "OPENS_TMP", home / "tmp")
+        monkeypatch.setattr(app, "OPENS", None)
+        monkeypatch.setattr(app, "_OPENS_REFRESHED", float("-inf"))

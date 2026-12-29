@@ -607,8 +607,9 @@ CLAUDE_HSCROLL = "CLAUDE_CODE_HORIZONTAL_SCROLL"
 _TMUX_ERR = threading.local()
 
 
-def tmux(*args: str) -> tuple[int, str]:
-    """Run a tmux command, returning (returncode, stdout). Never raises."""
+def tmux(*args: str, path: str | None = None) -> tuple[int, str]:
+    """Run a tmux command, with `path` for its PATH if given, returning
+    (returncode, stdout). Never raises."""
     _TMUX_ERR.text = ""
     try:
         # A tmux server takes its global environment from the client that starts
@@ -616,7 +617,7 @@ def tmux(*args: str) -> tuple[int, str]:
         # it. os.environ comes last, so a value the user set there wins.
         p = subprocess.run(
             [*TMUX_BIN, *args], capture_output=True, text=True, timeout=5,
-            env={CLAUDE_HSCROLL: "0", **os.environ},
+            env={CLAUDE_HSCROLL: "0", **os.environ, **({"PATH": path} if path else {})},
         )
         _TMUX_ERR.text = p.stderr
         return p.returncode, p.stdout
@@ -1270,7 +1271,7 @@ def heal_size_pins(view: str) -> None:
         log(f"healed 0.8.118 size pins on view={view}")
 
 
-def prepare_view(view: str) -> None:
+def prepare_view(view: str, session: str) -> None:
     """Post-attach setup for this device's view, off the event loop.
 
     The attach child is what spawns the session, so this waits for the fork
@@ -1282,6 +1283,7 @@ def prepare_view(view: str) -> None:
             enable_mouse(view)
             mark_view(view)
             heal_size_pins(view)
+            opens_view(view, session)
             return
         time.sleep(0.05)
 
@@ -3367,10 +3369,7 @@ def api_new_session(request: Request, body: dict = Body(...)) -> Response:
     # Setting it empty does NOT work: zsh then resolves .zshrc against "", and
     # new-session has no -u to drop a variable outright. tmux before 3.2 has no
     # new-session -e at all, so there the pin is skipped (tmux_zdotdir_env).
-    rc, _ = tmux("new-session", "-d",
-                 *tmux_zdotdir_env(os.path.expanduser("~")),
-                 "-s", name, "-c", start_dir)
-    if rc != 0:
+    if tmux_new_session(name, "-c", start_dir) != 0:
         why = tmux_stderr()
         return JSONResponse(
             {"error": f"tmux could not create '{name}': {why}" if why
@@ -11623,7 +11622,7 @@ async def ws_attach(ws: WebSocket, session_name: str) -> None:
             await ws.send_text(json.dumps(
                 {"type": "replay", "data": history.replace("\n", "\r\n")}))
         # Off-thread: waits for the session the attach child is spawning.
-        asyncio.create_task(asyncio.to_thread(prepare_view, view))
+        asyncio.create_task(asyncio.to_thread(prepare_view, view, session_name))
 
     # Set by pump_out when the PTY hangs up, which is the one ending that must
     # never linger — there would be nothing left to adopt.
@@ -13714,9 +13713,7 @@ def api_restore(request: Request, body: dict = Body(...)) -> Response:
         set_claude_hscroll()
         # The same ZDOTDIR pin as api_new_session, for the same reason, and
         # skipped on tmux before 3.2 the same way.
-        rc, _ = tmux("new-session", "-d", *tmux_zdotdir_env(home),
-                     "-s", name, "-c", cwd, *start)
-        if rc != 0:
+        if tmux_new_session(name, "-c", cwd, *start) != 0:
             if printed:
                 _restore_unlink(name, "print")
             errors.append({"name": name, "error": "tmux could not create it"})
@@ -14860,6 +14857,296 @@ async def sent_loop() -> None:
         except asyncio.TimeoutError:
             pass
         SENT_KICK.clear()
+
+
+# ---------------------------------------------------------------------------
+# Pictures opened on the computer
+# ---------------------------------------------------------------------------
+# A script that opens the picture it made (xdg-open, `open`, PIL's show(), feh)
+# puts it on the computer's own screen. To have it in the client as well, a
+# session made here gets a folder at the front of its PATH with a stand-in for
+# each such program there is: a few lines of sh that write down what is being
+# opened and then become the real program. Everything is generated here, in
+# OPENS_DIR:
+#
+#   bin/  the stand-ins, rewritten as programs come and go
+#   zsh/  a .zshenv that lets the user's own rc files run and then puts bin/
+#         back in front, for those that rebuild PATH (macOS's do)
+#   new/  one record for each open, until opens_take has read it
+#
+# A stand-in never fails the program it stands for: whatever goes wrong before
+# the exec is left out, and a shell whose PATH still names a folder that has
+# gone just finds the real one. POCKETTUI_OPENS=0 turns it all off: for the
+# server in its environment, for the sessions of a tmux server in that one's
+# (`set-environment -g POCKETTUI_OPENS 0`, or its removal mark, -gr), and for
+# one shell in the shell's.
+
+OPENS_DIR = Path.home() / ".pockettui" / "opens"
+# For a program in a sandbox that can write to the temporary folder only.
+OPENS_TMP = Path(f"/tmp/pockettui-{os.getuid()}")
+OPENS_SWITCH = "POCKETTUI_OPENS"
+# In a folder of stand-ins, this one or another install's: none there is ever
+# taken for the real program.
+OPENS_MARK = ".pockettui-stand-ins"
+
+# The programs that open files on a desktop, and the first argument that makes
+# them do so where they do other things too.
+OPENS_PROGRAMS = {
+    **dict.fromkeys((["open"] if sys.platform == "darwin" else []) + """
+        xdg-open gnome-open kde-open kde-open5 exo-open mimeopen see run-mailcap
+        feh eog eom loupe gwenview display ristretto shotwell geeqie sxiv nsxiv imv
+        gthumb nomacs xviewer gpicview qiv viewnior pqiv swayimg xv
+        evince okular zathura xpdf mupdf atril xreader papers qpdfview
+        mpv vlc totem ffplay mplayer celluloid
+        """.split(), ""),
+    "gio": "open", "gm": "display", "qlmanage": "-p"}
+# Arguments with which a program shows no picture: in the Finder, as wallpaper.
+OPENS_NOT = {"open": "-R|--reveal", "feh": "--bg-*"}
+
+OPENS_FILES = 20            # of one open: the first ones of `feh *.png`
+OPENS_WAITING = 200         # records left lying, past which no more are written
+OPENS_RECORD_MAX = 256 << 10
+# Of one pane in OPENS_BURST_S: a script that opens hundreds shows the first.
+OPENS_BURST = 20
+OPENS_BURST_S = 60.0
+OPENS_KEEP = 500            # remembered, over all sessions
+OPENS_HELD = 100            # files held open at a time
+OPENS_NEAR_S = 60.0         # opens this close together are one group
+OPENS_STILL_S = 0.5         # unwritten for this long, a file is finished
+OPENS_SETTLE_S = 10.0       # the longest wait for that
+OPENS_FRESH_S = 15.0        # opened this lately, it is of the reply in progress
+OPENS_REFRESH_S = 60.0
+
+OPENS_LOCK = threading.RLock()
+# The files opened, oldest first, as opens.json has them; None until read.
+OPENS: list[dict] | None = None
+_OPENS_TAKING: list[dict] = []      # those still being copied
+_OPENS_REFRESHED = float("-inf")
+_OPENS_LOGGED = float("-inf")
+
+# $1 and on are the program's own arguments. All that is done about them is in
+# a subshell, its own variables and errors included, and none of it starts a
+# program. `chain` is the processes above this one, for whose pane it is, and
+# `init` the first of all, by which the server tells a sandbox with a process
+# list of its own.
+OPENS_SH = r"""#!/bin/sh
+# PocketTUI's stand-in for @NAME@: notes the picture about to be opened, then
+# runs the real one. Written by the PocketTUI server; POCKETTUI_OPENS=0 in the
+# environment turns it off.
+if [ "${POCKETTUI_OPENS-}" != 0 ] && [ -n "${TMUX_PANE-}${CODEX_THREAD_ID-}" ]@ONLY@; then
+  for __ptui_x do
+    case $__ptui_x in
+      http://*|https://*) ;;
+      @EXTS@) (
+@NOT@        chain= p=$PPID k=40
+        while [ -r "/proc/$p/status" ] && [ "$p" -gt 1 ] && [ $((k -= 1)) -gt 0 ]; do
+          chain="$chain $p" up=
+          while read -r key val; do
+            case $key in PPid:) up=$val; break;; esac
+          done < "/proc/$p/status"
+          p=${up:-0}
+        done
+        [ -e /proc/self ] && chain="$chain $p"
+        init=
+        [ -r /proc/1/comm ] && read -r init < /proc/1/comm
+        crowded() { [ $# -gt @WAITING@ ]; }
+        for d in @NEW@ @TMP@; do
+          [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || continue
+          crowded "$d"/* && continue
+          { n=0
+            printf '%s\0' 1 "${TMUX-}" "${TMUX_PANE-}" "${CODEX_THREAD_ID-}" "$init" "$chain" "$PWD"
+            for a do
+              case $a in
+                @EXTS@) case $a in file://*) ;; *) [ -f "$a" ] || continue;; esac
+                  [ $((n += 1)) -le @FILES@ ] || break
+                  printf '%s\0' "$a";;
+              esac
+            done
+            printf end
+          } > "$d/$PPID-$$" && break
+        done
+      ) >/dev/null 2>&1; break;;
+    esac
+  done
+fi
+__ptui_x=$PATH:
+while [ -n "$__ptui_x" ]; do
+  __ptui_d=${__ptui_x%%:*} __ptui_x=${__ptui_x#*:}
+  __ptui_d=${__ptui_d:-.}
+  [ -f "$__ptui_d/@NAME@" ] && [ -x "$__ptui_d/@NAME@" ] && [ ! -e "$__ptui_d/@MARK@" ] &&
+    exec "$__ptui_d/@NAME@" "$@"
+done
+echo "@NAME@: command not found" >&2
+exit 127
+"""
+
+# What zsh reads first where ZDOTDIR says so (opens_new_session). The user's
+# .zshenv next, and from there on their own files, under the ZDOTDIR a session
+# has had all along. The rest waits for the first prompt, when all have run.
+OPENS_ZSHENV = r"""# Written by the PocketTUI server.
+export ZDOTDIR=@HOME@
+{
+  [[ ! -r $ZDOTDIR/.zshenv ]] || source $ZDOTDIR/.zshenv
+} always {
+  if [[ -o interactive ]]; then
+    _pockettui_opens() {
+      emulate -L zsh
+      precmd_functions=(${precmd_functions:#_pockettui_opens})
+      unfunction _pockettui_opens
+      path=(${path:#@BIN@})
+      [[ ${POCKETTUI_OPENS-} == 0 ]] || path=(@BIN@ $path)
+    }
+    typeset -ga precmd_functions
+    precmd_functions+=(_pockettui_opens)
+  fi
+}
+"""
+
+
+def opens_off() -> bool:
+    return os.environ.get(OPENS_SWITCH) == "0"
+
+
+def opens_refused(env: str) -> bool:
+    """Whether a tmux server's environment, as it prints it, says no."""
+    return not {f"{OPENS_SWITCH}=0", f"-{OPENS_SWITCH}"}.isdisjoint(env.splitlines())
+
+
+def opens_private(folder: Path) -> bool:
+    """Make a folder only the user can reach, or say that it is not one."""
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        st = os.lstat(folder)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+            return False
+        if stat.S_IMODE(st.st_mode) != 0o700:
+            os.chmod(folder, 0o700)
+        return True
+    except OSError:
+        return False
+
+
+def opens_script(name: str) -> str:
+    exts = "|".join("*." + "".join(f"[{c}{c.upper()}]" if c.isalpha() else c
+                                   for c in ext[1:]) for ext in MEDIA_TYPES)
+    first = OPENS_PROGRAMS[name]
+    text = OPENS_SH
+    for key, value in {
+            "NAME": name, "MARK": OPENS_MARK, "EXTS": exts,
+            "ONLY": f' && [ "${{1-}}" = {first} ]' if first else "",
+            "NOT": (f"        for a do case $a in {OPENS_NOT[name]}) exit;; esac; done\n"
+                    if name in OPENS_NOT else ""),
+            "WAITING": str(OPENS_WAITING), "FILES": str(OPENS_FILES),
+            "NEW": shlex.quote(str(OPENS_DIR / "new")),
+            "TMP": shlex.quote(str(OPENS_TMP))}.items():
+        text = text.replace(f"@{key}@", value)
+    return text
+
+
+def opens_installed(path: str) -> list[str]:
+    """Which of the programs there are, on `path` or where one always looks."""
+    folders = [d for d in dict.fromkeys([*path.split(os.pathsep), "/usr/local/bin",
+                                         "/opt/homebrew/bin", "/usr/bin", "/bin"])
+        if os.path.isabs(d) and not os.path.exists(os.path.join(d, OPENS_MARK))]
+    return [n for n in OPENS_PROGRAMS
+            if any(os.path.isfile(p) and os.access(p, os.X_OK)
+                   for p in (os.path.join(d, n) for d in folders))]
+
+
+def opens_refresh() -> bool:
+    """Bring OPENS_DIR in line with the programs there are now. False where it
+    cannot be used."""
+    global _OPENS_REFRESHED
+    with OPENS_LOCK:
+        if not all(opens_private(d) for d in (
+                OPENS_DIR, OPENS_DIR / "bin", OPENS_DIR / "zsh", OPENS_DIR / "new")):
+            return False
+        opens_private(OPENS_TMP)
+        bin_ = OPENS_DIR / "bin"
+        quoted = shlex.quote(str(bin_))
+        want = {bin_ / OPENS_MARK: "", OPENS_DIR / "zsh" / ".zshenv": OPENS_ZSHENV
+                .replace("@HOME@", shlex.quote(os.path.expanduser("~"))).replace("@BIN@", quoted)}
+        # tmux's PATH and the server's own: neither has to be the whole of it.
+        path = tmux("show-environment", "-g", "PATH")[1].strip().partition("=")[2]
+        for name in opens_installed(os.pathsep.join((path, os.environ.get("PATH", "")))):
+            want[bin_ / name] = opens_script(name)
+        try:
+            for p, text in want.items():
+                try:
+                    if p.read_text("utf-8") == text:
+                        continue
+                except (OSError, ValueError):
+                    pass
+                atomic_write(p, text.encode("utf-8"), 0o755 if text.startswith("#!") else 0o644)
+            for name in OPENS_PROGRAMS:
+                if bin_ / name not in want:
+                    (bin_ / name).unlink(missing_ok=True)
+        except OSError as e:
+            log(f"opened files: {OPENS_DIR}: {e!r}")
+            return False
+        _OPENS_REFRESHED = time.monotonic()
+        return True
+
+
+def opens_remove() -> None:
+    """Take the stand-ins away, for a server that is told to have none."""
+    for name in (*OPENS_PROGRAMS, OPENS_MARK):
+        try:
+            (OPENS_DIR / "bin" / name).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def tmux_new_session(name: str, *args: str) -> int:
+    """`tmux new-session -d` for a session of the user's, and its exit code.
+
+    The first pane's PATH is that of the tmux client that asks for it, so that
+    is where the stand-ins go in front; later windows take the session's, set
+    once there is one, from the server's own. For zsh ZDOTDIR leads to our
+    .zshenv, for the first pane only: by the time a later one starts the folder
+    may have gone, and zsh would come up without the user's files.
+    """
+    home = os.path.expanduser("~")
+    plain = ("new-session", "-d", *tmux_zdotdir_env(home), "-s", name, *args)
+    if opens_off():
+        return tmux(*plain)[0]
+    rc, out = tmux("show-environment", "-g")
+    running, env = rc == 0, dict(x.partition("=")[::2] for x in out.splitlines())
+    if opens_refused(out):
+        return tmux(*plain)[0]
+    bin_ = str(OPENS_DIR / "bin")
+
+    def without(path: str) -> str:
+        return os.pathsep.join(d for d in path.split(os.pathsep) if d != bin_)
+
+    mine = without(os.environ.get("PATH") or os.defpath)
+    path = without(env.get("PATH") or mine)
+    rc_file = OPENS_DIR / "zsh" / ".zshenv"
+    fresh = time.monotonic() - _OPENS_REFRESHED < OPENS_REFRESH_S and rc_file.is_file()
+    if not fresh and not opens_refresh():
+        return tmux(*plain)[0]
+    zsh = (os.path.basename(restore_default_shell()) == "zsh"
+           and not tmux("show-option", "-gv", "default-command")[1].strip())
+    rc, _ = tmux("new-session", "-d",
+                 *tmux_zdotdir_env(str(rc_file.parent) if zsh else home),
+                 "-s", name, *args, path=f"{bin_}{os.pathsep}{mine}")
+    if rc == 0:
+        # A server started just now has taken that client's PATH for its own.
+        tmux(*(() if running else ("set-environment", "-g", "PATH", mine, ";")),
+             *(("set-environment", "-t", name, "ZDOTDIR", home, ";")
+               if zsh and tmux_version() >= (3, 2) else ()),
+             "set-environment", "-t", name, "PATH", f"{bin_}{os.pathsep}{path}")
+    return rc
+
+
+def opens_view(view: str, session: str) -> None:
+    """A window opened from a device is made in the device's view, so that gets
+    the PATH its session has."""
+    if opens_off():
+        return
+    rc, out = tmux("show-environment", "-t", f"={session}", "PATH")
+    if rc == 0 and out.startswith(f"PATH={OPENS_DIR / 'bin'}{os.pathsep}"):
+        tmux("set-environment", "-t", view, "PATH", out.rstrip("\n")[len("PATH="):])
 
 
 # ---------------------------------------------------------------------------
