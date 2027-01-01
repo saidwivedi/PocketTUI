@@ -40,7 +40,7 @@ const KEYS = [
   // a take runs: it is what the microphone being open looks like, while ending
   // the take belongs to the strip's Send button. Not built at all on touch (see
   // buildKeybar()): there the strip is always up and its own button is the mic.
-  // First in the pill, so the row reads mic, folder, browser, report.
+  // First in the pill, so the row reads mic, folder, media, browser, report.
   { icon: "i-mic", compose: true, focusing: true, narrow: true,
     cls: "k-compose", aria: "Show or hide the message bar" },
   // The terminal's way into the file explorer, at the pane's own cwd.
@@ -48,6 +48,11 @@ const KEYS = [
   // they are — arrow work and file browsing are different errands anyway. On
   // the docked bar it is a picture where it asks which files (dressFilesKey).
   { icon: "i-folder", files: true, narrow: true, only: "collapsed", cls: "k-files" },
+  // Pill only, like the browser key: "Media by agents", which the docked bar has
+  // behind the files key. There for as long as the server can send files, so its
+  // place does not shift when one arrives.
+  { icon: "i-image", media: true, narrow: true, only: "collapsed",
+    cls: "k-media", aria: "Media by agents", title: "Media by agents" },
   // Touch only (see buildKeybar()): shows or hides the custom rows under the
   // bar (setCustomPanel), and stays in its place while they are open.
   { icon: "i-bolt", customs: true, narrow: true, cls: "k-custom", aria: "Show custom keys" },
@@ -79,6 +84,7 @@ const KEYS = [
 // 53-sent-files.js), written by syncFilesKey: the first build of the bar runs
 // before a capability can be asked for.
 let filesKeyAsking = false;
+let mediaKeyOn = false;   // and whether the pill has its media key, the same way
 function dressFilesKey(b) {
   b.replaceChildren(svgIcon(filesKeyAsking ? "i-image" : "i-folder"));
   b.setAttribute("aria-label", filesKeyAsking ? "Files: media by agents, or the file browser"

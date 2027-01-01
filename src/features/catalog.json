@@ -1032,7 +1032,7 @@
   "group": "Files and code",
   "title": "See the files Claude Code sends",
   "outcome": "Pictures and files that Claude Code sends you appear in a row below the terminal. Tap one to open it. On a phone, a picture opens full screen: swipe sideways for the next one or down to close it, and pinch to zoom.",
-  "where": "The row below the terminal, whose up arrow opens the full list. If the row is closed: picture key in the key bar > Media by agents on a phone, More menu in the file browser > Media by agents on a laptop",
+  "where": "The row below the terminal, whose up arrow opens the full list. If the row is closed: picture key in the key bar > Media by agents on a phone, picture key in the key pill on a laptop",
   "surface": "both",
   "gates": [],
   "needs": "sent_files",
@@ -1043,7 +1043,7 @@
    "contract": null
   },
   "sources": [
-   "src/mobile/js/53-sent-files.js:1-660",
+   "src/mobile/js/53-sent-files.js:1-671",
    "src/mobile/js/54-sent-paging.js:1-450",
    "src/mobile/js/55-sent-pull.js:1-102",
    "app.py:13779-14013",
@@ -1060,7 +1060,7 @@
   "group": "Files and code",
   "title": "See the pictures Codex and Gemini make",
   "outcome": "A picture that Codex or Gemini generates with its own image tool appears in the row below the terminal. So does a file it makes and links in its reply: a web page, PDF, picture, video, audio file or 3D model. There is nothing to set up.",
-  "where": "The row below the terminal. If it is closed: picture key in the key bar > Media by agents on a phone, More menu in the file browser > Media by agents on a laptop",
+  "where": "The row below the terminal. If it is closed: picture key in the key bar > Media by agents on a phone, picture key in the key pill on a laptop",
   "surface": "both",
   "gates": [],
   "needs": "sent_files",
@@ -1084,7 +1084,7 @@
   "group": "Files and code",
   "title": "See what a script opens on the computer",
   "outcome": "When a script or program in a session opens a picture, video or PDF on the computer, it also appears in the row below the terminal, on every device that has the session open. Sessions started before 0.9.383 do not do this, and neither do some bash setups or pictures that Claude Code opens on a Mac.",
-  "where": "The row below the terminal. If it is closed: picture key in the key bar > Media by agents on a phone, More menu in the file browser > Media by agents on a laptop",
+  "where": "The row below the terminal. If it is closed: picture key in the key bar > Media by agents on a phone, picture key in the key pill on a laptop",
   "surface": "both",
   "gates": [
    "sessions started since v0.9.383"

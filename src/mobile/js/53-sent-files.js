@@ -441,8 +441,7 @@ const SENT_HINT_KEY = "pockettui_sent_hint_seen";
       if (localStorage.getItem(SENT_HINT_KEY)) return;
       localStorage.setItem(SENT_HINT_KEY, "1");
     } catch (e) { return; }
-    toast(pillQuery.matches ? "Still in Media by agents, in the explorer's menu"
-                            : "Still in Media by agents, under the picture key", 4000);
+    toast("Still in Media by agents, under the picture key", 4000);
   });
 })();
 
@@ -453,8 +452,9 @@ const SENT_HINT_KEY = "pockettui_sent_hint_seen";
 let sentSheetThumbs = null;    // those of the fill on screen (sentLazy)
 function sentSheetOn() { return $("sheet-sent").classList.contains("show"); }
 
-// "Media by agents", in the files key's pop-up below and the docked explorer's
-// more menu: the bar, and the sheet if that is up already or has no room.
+// "Media by agents", in the files key's pop-up below, on the pill's media key and
+// in the docked explorer's more menu: the bar, and the sheet if that is up
+// already or has no room.
 function sentMediaOpen() {
   if (!$("sent-bar").classList.contains("show")) {
     const was = sentAsked;
@@ -547,15 +547,18 @@ function sentSaidMore(line) {
 
 // ---- the files key's pop-up ----------------------------------------------------
 // The docked key bar's files key, a picture there, asks which files: the ones
-// Claude sent, or the explorer. The pill's key, beside a real pointer, opens
-// the explorer as it always has (that pane's more menu has the sheet), and so
-// does the bar's where there is no answer to be had from the server. Both of
-// those keep the folder.
+// Claude sent, or the explorer. The pill, beside a real pointer, has a key for
+// each: its files key opens the explorer as it always has, and so does the bar's
+// where there is no answer to be had from the server. Both of those keep the
+// folder.
 
-function filesKeyAsks() {
-  return !pillQuery.matches && !demoMode && hasCapStrict("sent_files");
-}
+function sentOffered() { return !demoMode && hasCapStrict("sent_files"); }
+function filesKeyAsks() { return !pillQuery.matches && sentOffered(); }
+// Both keys; that the media key is the pill's alone is the stylesheet's doing.
 function syncFilesKey() {
+  const media = $("keybar").querySelector(".k-media");
+  mediaKeyOn = sentOffered();
+  if (media) media.classList.toggle("show", mediaKeyOn);
   if (filesKeyAsking === filesKeyAsks()) return;
   filesKeyAsking = !filesKeyAsking;
   const b = $("keybar").querySelector(".k-files");
@@ -573,6 +576,14 @@ function filesKeyPressed() {
   sentPopFill();
   sentPopShow(true);
   sentPlace();
+}
+
+// The pill's media key. A click while the sheet is up lands on its scrim, which
+// closes it: what gets here then is a press from the keyboard.
+function mediaKeyPressed() {
+  if (sentSheetOn()) { showSheet(false); return; }
+  if (!sentFiles(sentList()).length) { toast("Nothing sent yet"); return; }
+  sentMediaOpen();
 }
 
 function sentPopShow(on) {

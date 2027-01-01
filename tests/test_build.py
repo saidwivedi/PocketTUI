@@ -2063,15 +2063,16 @@ def test_the_files_key_shows_what_it_does(doc, tmp_path):
     """A picture where it asks which files; the folder, and straight to the
     explorer, in the pill, in the demo and on a server without the sends."""
     out = _node_json(tmp_path, "key.mjs", "\n".join(
-        [re.search(r"\n(let filesKeyAsking\b[^\n]*)", doc).group(1)]
-        + [_js_chunk(doc, h) for h in ("function dressFilesKey(", "function filesKeyAsks(",
+        [re.search(r"\n(let %s\b[^\n]*)" % v, doc).group(1) for v in ("filesKeyAsking", "mediaKeyOn")]
+        + [re.search(r"\n(function sentOffered\(.*?)\n// Both keys", doc, re.S).group(1)]
+        + [_js_chunk(doc, h) for h in ("function dressFilesKey(",
                                        "function syncFilesKey(", "function filesKeyPressed(")]) + """
 let demoMode = false, caps = null, icon = "", did = "";
 const pillQuery = { matches: false }, svgIcon = (n) => n, hasCapStrict = (n) => !!caps && !!caps[n];
 const key = { replaceChildren: (i) => { icon = i; }, setAttribute: (k, v) => { key[k] = v; },
               removeAttribute: (k) => { delete key[k]; } };
 const syncFilesKeyOn = () => {};
-const $ = () => ({ querySelector: () => key });
+const $ = () => ({ querySelector: (q) => (q === ".k-files" ? key : null) });
 const openFilesAtCwd = () => { did = "explorer"; }, sentPopShow = () => { did = "asks"; };
 const sentPopOn = () => false, sentSheetOn = () => false, sentPopFill = () => {}, sentPlace = () => {};
 dressFilesKey(key);
@@ -2083,6 +2084,55 @@ console.log(JSON.stringify(got));
 """)
     asks, opens = ["i-image", "asks", True, "false"], ["i-folder", "explorer", False, ""]
     assert out == [opens, asks, opens, asks, opens, opens]
+
+
+def test_the_pill_has_a_media_key_after_the_folder(doc):
+    """Mic, folder, media, browser, report beside a pointer. The docked bar
+    hides the media key: its files key already asks which files."""
+    keys = doc[doc.index("\nconst KEYS = ["):doc.index("\n];", doc.index("\nconst KEYS = ["))]
+    at = doc.index("   KEY PILL")
+    docked, pill = doc[:at], doc[at:doc.index("   SETTINGS SHEET", at)]
+    shown = pill[pill.index("  #keybar > .k-files,"):]
+    shown = shown[:shown.index("{")]
+    assert [c for c in re.findall(r'cls: "[^"]*?(k-\w+)"', keys) if "." + c in shown] == [
+        "k-compose", "k-files", "k-media", "k-browser", "k-report"]
+    assert "#keybar > .k-media.show," in shown
+    hidden = re.search(r"\n((?:\.keybar > \.k-\w+,\n)+\.keybar > \.k-\w+) \{ display: none; \}", pill)
+    assert ".keybar > .k-media," in hidden.group(1)
+    assert pill.index(hidden.group(1)) < pill.index("@media") and ".k-media" not in docked
+    key = re.search(r"\{[^{}]*media: true[^{}]*\}", keys).group(0)
+    assert 'icon: "i-image"' in key and 'only: "collapsed"' in key and "focusing" not in key
+    assert 'aria: "Media by agents", title: "Media by agents"' in key
+    # A rebuild of the bar (Settings) keeps what the last sync said.
+    build = _js_chunk(doc, "function buildKeybar(")
+    assert 'if (k.media) b.classList.toggle("show", mediaKeyOn);' in build
+    assert "if (k.media) { mediaKeyPressed(); return; }" in build
+
+
+def test_the_media_key_is_there_while_the_server_can_send_files(doc, tmp_path):
+    """However late the answer comes, through a change of computer and in and
+    out of the demo; the width of the window is the stylesheet's business."""
+    out = _node_json(tmp_path, "media.mjs", "\n".join(
+        [re.search(r"\n(let %s\b[^\n]*)" % v, doc).group(1) for v in ("filesKeyAsking", "mediaKeyOn")]
+        + [re.search(r"\n(function sentOffered\(.*?)\n// Both keys", doc, re.S).group(1)]
+        + [_js_chunk(doc, h) for h in ("function syncFilesKey(", "function mediaKeyPressed(")]) + """
+let demoMode = false, caps = null, sheet = false, files = [];
+const pillQuery = { matches: true }, hasCapStrict = (n) => !!caps && caps[n] === true;
+const shown = new Set(), did = [], got = [];
+const key = { classList: { toggle: (c, v) => { v ? shown.add(c) : shown.delete(c); } } };
+const $ = () => ({ querySelector: (q) => (q === ".k-media" ? key : null) });
+const dressFilesKey = () => {}, syncFilesKeyOn = () => {};
+const now = () => { syncFilesKey(); got.push([shown.has("show"), mediaKeyOn]); };
+now(); caps = { sent_files: true }; now(); pillQuery.matches = false; now(); pillQuery.matches = true; now();
+demoMode = true; now(); demoMode = false; now(); caps = null; now(); caps = {}; now();
+const sentSheetOn = () => sheet, showSheet = (on) => { sheet = on; did.push("sheet " + on); };
+const sentList = () => files, sentFiles = (l) => l, toast = (t) => did.push(t), sentMediaOpen = () => did.push("media");
+mediaKeyPressed(); files = ["a"]; mediaKeyPressed(); sheet = true; mediaKeyPressed();
+console.log(JSON.stringify({ got, did }));
+""")
+    on, off = [True, True], [False, False]
+    assert out == {"got": [off, on, on, on, off, on, off, off],
+                   "did": ["Nothing sent yet", "media", "sheet false"]}
 
 
 def test_the_files_key_is_lit_while_what_it_opened_is_up(doc, tmp_path):
