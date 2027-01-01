@@ -14104,8 +14104,8 @@ def sent_linked(log_: SentLog) -> None:
 
     A reply says where a file is, not that it is new, so what counts is a file
     written since the conversation began and not sent since it was written. One
-    written again after the only replies that name it is told once, as what has
-    changed since. A file there is a copy of was told before, as what the copy is.
+    written after the reply is not what that named, unless there is a copy: it
+    was told before then, and is told as what the copy is.
     A picture the agent drew and then put where the user wanted it is told as
     drawn: one of the very same size is taken for that.
 
@@ -14129,28 +14129,21 @@ def sent_linked(log_: SentLog) -> None:
     for s in log_.sends.values():
         for f in s["files"]:
             had[f["path"]] = max(s["ts"], had.get(f["path"], 0))
-    # Those that a reply named as they are now.
-    current = {s["files"][0] for s in named
-               if (st := stats.get(s["files"][0])) and st.st_mtime <= s["ts"]}
     for s in named:
         [path], ts, kept = s["files"], s["ts"], idx["sends"].get(f'{s["id"]}/0')
         st = stats.get(path)
         if s["id"] in log_.sends:
             continue
-        if kept is not None:
+        if kept:
             digest = str(kept).partition("/")[0]
             size = idx["files"].get(digest, {}).get("size")
-        elif st is None or st.st_mtime < log_.start:
-            continue
-        elif st.st_mtime <= ts:
-            if (had.get(path, 0) >= st.st_mtime or st.st_size in drawn
-                    and os.path.splitext(path)[1].lower() in SENT_MADE_EXTS):
-                continue
-            digest, size = "", st.st_size
-        elif path in had or path in current:
+        elif (st is None or not log_.start <= st.st_mtime <= ts
+                or had.get(path, 0) >= st.st_mtime
+                or st.st_size in drawn
+                and os.path.splitext(path)[1].lower() in SENT_MADE_EXTS):
             continue
         else:
-            digest, size = "", None
+            digest, size = "", st.st_size
         s["files"] = [sent_file({"path": path, "size": size, "content_sha256": digest}, "")]
         log_.sends[s["id"]] = s
         log_.linked.add(s["id"])

@@ -1046,8 +1046,8 @@
    "src/mobile/js/53-sent-files.js:1-660",
    "src/mobile/js/54-sent-paging.js:1-450",
    "src/mobile/js/55-sent-pull.js:1-102",
-   "app.py:13779-14005",
-   "app.py:14549-14890"
+   "app.py:13779-14013",
+   "app.py:14698-15039"
   ],
   "shot": "media",
   "show": true,
@@ -1059,7 +1059,7 @@
   "id": "files.agent-pictures",
   "group": "Files and code",
   "title": "See the pictures Codex and Gemini make",
-  "outcome": "A picture that Codex or Gemini generates with its own image tool appears in the row below the terminal. There is nothing to set up.",
+  "outcome": "A picture that Codex or Gemini generates with its own image tool appears in the row below the terminal. So does a file it makes and links in its reply: a web page, PDF, picture, video, audio file or 3D model. There is nothing to set up.",
   "where": "The row below the terminal. If it is closed: picture key in the key bar > Media by agents on a phone, More menu in the file browser > Media by agents on a laptop",
   "surface": "both",
   "gates": [],
@@ -1067,11 +1067,11 @@
   "hidden": 2,
   "agent": {
    "kind": "convention",
-   "text": "Codex and Gemini (agy): generate the picture with your own image tool and do nothing else; it is shown once it is finished. A picture you make any other way, such as a plot saved by a script, is not shown until you open it in the session (xdg-open on Linux, open on a Mac). While two open Codex sessions in one folder have the same name, neither one's pictures are shown.",
+   "text": "Codex and Gemini (agy): a picture you generate with your own image tool is shown once it is finished. To show any other file you made, such as a plot saved by a script, link it in your final reply by its absolute path: [plot.png](/absolute/path/plot.png), or the path in backticks. This works for web pages, PDFs, pictures, videos, audio and 3D models, up to 20 files in one reply, but not for code, text or data files. A file from before the conversation began is not shown. An unchanged file is shown once; to show a new version, link it again. While two open Codex sessions in one folder have the same name, neither one's files are shown.",
    "contract": null
   },
   "sources": [
-   "app.py:14007-14547"
+   "app.py:14015-14696"
   ],
   "shot": null,
   "show": true,
@@ -1097,7 +1097,7 @@
    "contract": null
   },
   "sources": [
-   "app.py:14891-15569"
+   "app.py:15040-15718"
   ],
   "shot": null,
   "show": true,

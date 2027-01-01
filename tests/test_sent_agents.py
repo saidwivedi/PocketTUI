@@ -637,15 +637,26 @@ def test_an_unchanged_file_is_sent_once_and_one_written_again_is_sent_again(worl
     assert reply(roll, said(f"`{p}`", 4), said(f"`{p}`", 5)) == ["msg-0-0", "msg-4-0"]
 
 
-@pytest.mark.parametrize("written, sent, state", [
-    (-1, "msg-0-0", "ok"), (1, "msg-2-0", "ok"), (9, "msg-0-0", "changed")])
-def test_a_whole_log_read_at_once_gives_a_file_once(world, roll, made, written, sent, state):
+@pytest.mark.parametrize("written, sent", [(-1, ["msg-0-0"]), (1, ["msg-2-0"]), (9, [])])
+def test_a_whole_log_read_at_once_gives_a_file_once(world, roll, made, written, sent):
+    """By the first reply since it was written, and not at all if there is none."""
     p = made(n=written)
-    assert reply(roll, *(said(f"`{p}`", n) for n in (0, 2, 4))) == [sent]
-    assert A.sent_now({"id": sent, "i": 0, "path": str(p)}, A.sent_index_read(),
-                      roll.sends)["state"] == state
-    # Nor does it, if no reply names it as it is now, when it is named again so.
-    assert len(reply(roll, said(f"`{p}`", 5))) == 1
+    assert reply(roll, *(said(f"`{p}`", n) for n in (0, 2, 4))) == sent
+    for id_ in sent:
+        assert A.sent_now({"id": id_, "i": 0, "path": str(p)}, A.sent_index_read(),
+                          roll.sends) == {"path": str(p), "state": "ok"}
+
+
+def test_one_written_since_with_no_copy_left_is_not_told_again(world, roll, made):
+    """Never copied, or the copy dropped to make room: nothing says what it was."""
+    a, b = made("a.png"), made("b.png")
+    ids = reply(roll, said(f"`{a}` `{b}`"))
+    A.sent_keep(roll.sends[ids[0]], 0)
+    with A.sent_index() as idx:
+        A.sent_drop(idx, next(iter(idx["files"])))
+    assert reply(A.SentLog(path=roll.path)) == ids      # neither written since
+    made("a.png", n=3), made("b.png", n=3)
+    assert reply(A.SentLog(path=roll.path)) == []
 
 
 def test_a_server_started_again_tells_the_same(world, roll, made):
