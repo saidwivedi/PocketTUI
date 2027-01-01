@@ -1,5 +1,6 @@
-"""Pictures Codex and Gemini (agy) make with their own tools: found in the
-logs those keep, and told to the clients of the pane that made them.
+"""Pictures Codex and Gemini (agy) make with their own tools, and the files
+their replies name: found in the logs those keep, and told to the clients of the
+pane that made them.
 
 The records have the shape of real ones, with text and names made up. As in
 test_sent_files.py nothing runs: the panes, the processes and who holds which
@@ -9,6 +10,8 @@ lock are the test's own, except where a lock is said to be real.
 import fcntl
 import json
 import os
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -517,6 +520,258 @@ def test_a_gemini_with_no_lock_or_several_shows_nothing(world, gem, held):
     gem.write(C1, draws(1) + result(2, gem.image()))
     world.holds[900002] = held
     assert world.polls(4) == {"work": []}
+
+
+# ---- files named in a reply ------------------------------------------------------
+
+BEGAN = A._restore_iso_utc("2026-12-29T13:41:17.528Z")      # meta's
+
+
+def said(text, n=0, id_=None, phase="final_answer"):
+    """A reply of Codex's, `n` seconds after AT."""
+    return event({"type": "item_completed", "thread_id": T1, "turn_id": "turn", "item": {
+        "type": "AgentMessage", "id": id_ or f"msg-{n}", "phase": phase,
+        "content": [{"type": "Text", "text": text}]}}, n)
+
+
+@pytest.fixture
+def made(tmp_path):
+    """Write a file, `n` seconds after AT."""
+    def write(name="report.html", n=-1.0, data=b"first"):
+        p = tmp_path / "out" / name
+        p.parent.mkdir(exist_ok=True)
+        p.write_bytes(data)
+        os.utime(p, (AT + n,) * 2)
+        return p
+    return write
+
+
+def reply(log, *texts):
+    """What Codex has sent once its log has `texts` as well, by id."""
+    add(log, "".join(texts))
+    A.sent_linked(log)
+    return list(log.sends)
+
+
+@pytest.mark.parametrize("text, paths", [
+    ("[a](file:///x/a.html) and [b](/x/b.PDF:34), ![c](/x/c.png:3:7)",
+     ["/x/a.html", "/x/b.PDF", "/x/c.png"]),
+    ("[a](file:///x/a%20b%231.html#top) [a](/x/a%20c.mp4)", ["/x/a b#1.html", "/x/a c.mp4"]),
+    ('[a](</x/a b.glb>) [a](/x/a (1).jpg) [a](/x/t.png "A title")',
+     ["/x/a b.glb", "/x/a (1).jpg", "/x/t.png"]),
+    ("It is in `/x/a%20b.html`: [`/x/y/../c.wav`](file://localhost/x/c.wav)",
+     ["/x/a%20b.html", "/x/y/../c.wav", "/x/c.wav"]),
+    ("/x/bare.html `rel.html` [a](rel.html) [a](https://example.net/a.html) `x /x/a.html`"
+     " [a](file://example.net/a.html)", []),
+    ("[a](/x/a.py:3) [a](/x/b.md) `/x/c.json` `/x/d.txt` `/x/e.npy` `/x/html` [a](/x/\0.png)", []),
+])
+def test_which_files_a_reply_names(text, paths):
+    assert A.sent_links(text) == list(dict.fromkeys(map(os.path.normpath, paths)))
+
+
+def test_a_reply_that_lists_a_folder_gives_the_first_ones():
+    text = " ".join(f"`/x/{i}.png`" for i in range(50))
+    assert A.sent_links(text) == [f"/x/{i}.png" for i in range(A.SENT_LINKS_MAX)]
+
+
+@pytest.mark.parametrize("piece", ["](", "](a", "](/a(b", "](/a(b)", "`/", "`/a\n", ":1", "((", " \"", "`file://"])
+def test_no_reply_takes_long_to_look_through(piece):
+    began = time.perf_counter()
+    for text in (piece * 200_000, "](/" + piece * 200_000 + ")", "`/" + piece * 200_000 + "`"):
+        A.sent_links(text)
+    assert time.perf_counter() - began < 5
+
+
+def test_a_file_named_in_a_reply_is_a_send_and_is_kept(world, roll, made):
+    p = made()
+    assert reply(roll, human("u1"), said(f"Done: [report.html]({p})")) == ["msg-0-0"]
+    s = roll.sends["msg-0-0"]
+    assert (s["agent"], s["group"], s["ts"]) == ("codex", roll.path.stem + "u1", AT)
+    assert [(f["path"], f["size"]) for f in s["files"]] == [(str(p), 5)]
+    q = {"id": s["id"], "i": 0, "path": str(p)}
+    assert A.sent_now(q, A.sent_index_read(), roll.sends) == {"path": str(p), "state": "ok"}
+    A.sent_keep(s, 0)
+    p.unlink()
+    got = A.sent_now(q, A.sent_index_read(), roll.sends)
+    assert got["state"] == "ok" and Path(got["path"]).read_bytes() == b"first"
+
+
+def test_what_codex_says_while_it_works_is_no_reply(world, roll, made):
+    p = made()
+    assert reply(roll, said(f"`{p}`", phase="commentary"),
+                 event({"type": "agent_message", "message": f"`{p}`", "phase": "commentary"}),
+                 line(type="response_item", payload={"type": "agent_message", "author": "/root/x",
+                      "content": [{"type": "input_text", "text": f"`{p}`"}]}),
+                 event({"type": "item_completed", "item": {"type": "AgentMessage", "content": [
+                     None, {"text": 7}]}}),
+                 event({"type": "agent_message", "message": None})) == []
+
+
+@pytest.mark.parametrize("phase", [{}, {"phase": None}, {"phase": "final_answer"}])
+def test_a_reply_in_the_older_form_of_the_log(world, roll, made, phase):
+    # Its time is that of the record: 13:41:43.344.
+    text = event({"type": "agent_message", "message": f"`{made(n=0)}`", **phase})
+    assert reply(roll, text) == [f"{roll.path.stem}-{roll.path.stat().st_size}-0"]
+
+
+def test_what_is_no_file_is_not_sent(world, roll, made, tmp_path):
+    (tmp_path / "dir.html").mkdir()
+    os.mkfifo(tmp_path / "pipe.png")
+    assert reply(roll, said(f"`{tmp_path}/none.html` `{tmp_path}/dir.html` `{tmp_path}/pipe.png`"
+                            f" `/{'x' * 5000}.png` `/x/\udc00\ud800.png`")) == []
+
+
+def test_files_of_one_reply_are_one_group(world, roll, made):
+    a, b = made("a.png"), made("b.mp4")
+    reply(roll, human("u1"), said(f"`{a}` [b]({b}) [a]({a}:1)"), human("u2"),
+          said(f"`{made('c.pdf')}`", 1))
+    assert groups(roll) == [["msg-0-0", "msg-0-1"], ["msg-1-0"]]
+
+
+def test_an_unchanged_file_is_sent_once_and_one_written_again_is_sent_again(world, roll, made):
+    p = made()
+    assert reply(roll, said(f"`{p}`")) == ["msg-0-0"]
+    assert reply(roll, said(f"`{p}`", 1), said(f"`{p}`", 2)) == ["msg-0-0"]
+    made(n=3, data=b"other")
+    assert reply(roll) == ["msg-0-0"]
+    assert reply(roll, said(f"`{p}`", 4), said(f"`{p}`", 5)) == ["msg-0-0", "msg-4-0"]
+
+
+@pytest.mark.parametrize("written, sent, state", [
+    (-1, "msg-0-0", "ok"), (1, "msg-2-0", "ok"), (9, "msg-0-0", "changed")])
+def test_a_whole_log_read_at_once_gives_a_file_once(world, roll, made, written, sent, state):
+    p = made(n=written)
+    assert reply(roll, *(said(f"`{p}`", n) for n in (0, 2, 4))) == [sent]
+    assert A.sent_now({"id": sent, "i": 0, "path": str(p)}, A.sent_index_read(),
+                      roll.sends)["state"] == state
+    # Nor does it, if no reply names it as it is now, when it is named again so.
+    assert len(reply(roll, said(f"`{p}`", 5))) == 1
+
+
+def test_a_server_started_again_tells_the_same(world, roll, made):
+    """Each version there is a copy of, though the file is another by now."""
+    p = made()
+    for n, data in ((0, b"first"), (2, b"the second"), (4, b"third")):
+        made(n=n - 1, data=data)
+        reply(roll, said(f"`{p}`", n), said(f"`{p}`", n + 0.5))
+        A.sent_keep(list(roll.sends.values())[-1], 0)
+    made(n=9, data=b"never named")
+    again = A.SentLog(path=roll.path)
+    assert reply(again) == list(roll.sends) == ["msg-0-0", "msg-2-0", "msg-4-0"]
+    for s, data in zip(again.sends.values(), (b"first", b"the second", b"third")):
+        assert s["files"][0]["size"] == len(data)
+        # `beside`, as a page is asked for: still the copy, not the page there is now.
+        got = A.sent_now({"id": s["id"], "i": 0, "path": str(p), "beside": True},
+                         A.sent_index_read(), again.sends)
+        assert got["state"] == "ok" and Path(got["path"]).read_bytes() == data
+
+
+def test_a_file_from_before_the_conversation_is_not_sent(world, roll, made):
+    old = made("old.png", n=BEGAN - AT - 1)
+    early = made("early.png", n=BEGAN - AT + 1)
+    assert reply(roll, human("u1"), human("u2"), human("u3", n=500),
+                 said(f"`{old}` `{early}`", 501)) == ["msg-501-1"]
+    assert roll.sends["msg-501-1"]["files"][0]["path"] == str(early)
+
+
+def test_a_fork_began_when_what_it_came_from_did(world, made):
+    """Its log is written at once: its own first record, and the other's, each
+    with the time its conversation began inside."""
+    def began(sid, at):
+        rec = json.loads(meta(sid, world.cwd))
+        rec["payload"]["timestamp"] = at
+        return json.dumps(rec) + "\n"
+    p = world.rollout(T2)
+    p.write_text(began(T2, "2026-12-29T13:41:17.500Z") + began(T1, "2026-12-29T12:00:00.000Z"))
+    log = A.SentLog(path=p)
+    before, older = made("before.png", n=-3600), made("older.png", n=-9000)
+    assert reply(log, said(f"`{before}` `{older}`")) == ["msg-0-0"]
+
+
+def test_a_picture_codex_made_and_names_is_sent_once(world, roll):
+    p = world.image()
+    assert reply(roll, drawn(p), said(f"![boat]({p})", 1)) == ["exec-1"]
+
+
+def test_a_drawn_picture_put_elsewhere_is_sent_once(world, roll, made):
+    """Two files of one size that were not drawn are two all the same."""
+    drew = drawn(world.image())
+    copy, a, b = made("boat.png", data=PNG), made("a.png"), made("b.png")
+    assert reply(roll, drew, said(f"`{copy}` `{a}` `{b}`", 1)) == ["exec-1", "msg-1-1", "msg-1-2"]
+    assert reply(A.SentLog(path=roll.path)) == list(roll.sends)
+
+
+def test_a_mount_that_is_gone_holds_up_no_poll(world, roll, made, monkeypatch):
+    hang, real, asked = threading.Event(), os.stat, []
+
+    def stat(path, *a, **kw):
+        if str(path).startswith("/gone/"):
+            asked.append(path)
+            hang.wait(10)
+            raise OSError
+        return real(path, *a, **kw)
+    monkeypatch.setattr(A.os, "stat", stat)
+    try:
+        began = time.monotonic()
+        assert reply(roll, said("`/gone/a.png`")) == []
+        for n in range(1, 6):
+            assert reply(roll, said(f"`/gone/b.png` `{made()}`", n)) == []
+        assert time.monotonic() - began < 4 * A.SENT_LINK_WAIT_S
+        assert len(asked) == 1
+    finally:
+        hang.set()
+    roll.looking[1].result(5)
+    A.sent_linked(roll)
+    assert reply(roll) == ["msg-1-1"]
+
+
+def answers(n, text, at="2026-12-29T13:53:40Z", **kw):
+    return step(n, "PLANNER_RESPONSE", at, content=text, **kw)
+
+
+@pytest.fixture
+def page(made):
+    """Written in the second of answers' reply, which has no fractions."""
+    return made(n=A._restore_iso_utc("2026-12-29T13:53:40Z") + 0.4 - AT)
+
+
+def test_a_file_gemini_names_in_a_reply_is_a_send(world, gem, page):
+    gem.write(C1, asked(0) + answers(3, f"[report.html](file://{page}) [x](file:///x/a.py)"))
+    gem.write(C1, asked(4, "2026-12-29T13:54:00Z")
+              + answers(5, f"`{page}`", "2026-12-29T13:54:00Z"))
+    world.polls(2)
+    [s] = told(world)
+    assert (s["id"], s["agent"], s["group"]) == (f"{C1}-3-0", "gemini", C1 + "0")
+    assert s["files"][0]["path"] == str(page) and A.sent_unchanged(
+        os.stat(page), s["files"][0], s["ts"])
+
+
+def test_what_is_no_reply_of_geminis_sends_nothing(world, gem, page):
+    gem.write(C1, asked(0) + answers(1, f"`{page}`", tool_calls=[{"name": "run_command"}])
+              + answers(2, "", thinking=f"`{page}`") + answers(3, f"`{page}`", status="CANCELED")
+              + step(4, "GENERIC", content=f"`{page}`") + answers(5, [f"`{page}`"])
+              + step(6, "USER_INPUT", source="USER_EXPLICIT", content=f"`{page}`"))
+    gem.sub()
+    gem.write(SUB, answers(1, f"`{page}`"))
+    assert world.polls(2) == {"work": []}
+    gem.write(C1, answers(7, f"`{page}`", tool_calls=[]))
+    assert world.polls(1) == {"work": [f"{C1}-7-0"]}
+
+
+def test_a_file_from_before_geminis_conversation_is_not_sent(world, gem, made):
+    began = A._restore_iso_utc("2026-12-29T13:53:24Z") - AT
+    gem.write(C1, asked(0) + answers(1, f"`{made('old.png', n=began - 1)}`"
+                                        f" `{made('new.png', n=began)}`"))
+    assert world.polls(2) == {"work": [f"{C1}-1-1"]}
+
+
+def test_a_picture_geminis_subagent_drew_and_it_names_is_sent_once(world, gem):
+    p = gem.image()
+    gem.write(C1, asked(0) + draws(1, tool="invoke_subagent")
+              + answers(3, f"![boat](file://{p})", "2026-12-29T13:53:50Z"))
+    gem.sub()
+    gem.write(SUB, draws(1) + result(2, p))
+    assert world.polls(2) == {"work": [f"{SUB}-2-0"]}
 
 
 # ---- beside Claude -----------------------------------------------------------

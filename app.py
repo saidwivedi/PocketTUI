@@ -13785,11 +13785,12 @@ def restore_count() -> int:
 # control frame. The log is only ever read forward: once from its start, which
 # is what finds the cards further up the scrollback, then its appended lines.
 #
-# Codex and Gemini (its Antigravity CLI, agy) have no such tool, but both make
-# pictures with one of their own and write in the same kind of log where the
-# file is. Those come as sends of one file each. SENT_AGENTS, below, has for
-# each agent how to tell which conversation a pane is in and what a send looks
-# like in its log. All of these files are the agents' own: they are only read,
+# Codex and Gemini (its Antigravity CLI, agy) have no such tool. Both make
+# pictures with one of their own, writing in the same kind of log where the file
+# is, and both hand over any other file by naming it in their reply (sent_link).
+# Either comes as sends of one file each. SENT_AGENTS, below, has for each agent
+# how to tell which conversation a pane is in and what a send looks like in its
+# log. All of these files are the agents' own: they are only read,
 # and whatever is not as expected there counts as nothing sent.
 
 SENT_POLL_S = 1.5
@@ -13825,6 +13826,13 @@ class SentLog:
     turns: list = dataclasses.field(default_factory=list)
     drawing: bool = False
     parts: dict = dataclasses.field(default_factory=dict)
+    # Codex and Gemini: when the conversation began, the files its replies name
+    # that are still to be looked at, those being looked at, with the job, and
+    # the ids of the sends that came of it.
+    start: float = float("inf")
+    named: list = dataclasses.field(default_factory=list)
+    looking: tuple | None = None
+    linked: set = dataclasses.field(default_factory=set)
 
 
 @dataclasses.dataclass
@@ -14034,6 +14042,121 @@ def sent_made(path, folder: Path) -> dict | None:
             if stat.S_ISREG(st.st_mode) else None)
 
 
+# What of the files named in a reply counts as handed over: what there is to look
+# at, by the client's own list of kinds (FILE_KIND_EXT, 28-file-explorer.js).
+# Code, text and data are named all the time, numpy's arrays included.
+SENT_LINK_EXTS = frozenset(MEDIA_TYPES) | {"." + ext for ext in """
+    html htm heic avif mkv m4v mp3 wav m4a ogg flac
+    ply obj stl glb gltf pcd xyz pts off""".split()}
+
+SENT_LINKS_MAX = 20         # of one reply, the first ones
+SENT_LINK_WAIT_S = 0.25
+
+# The target of a markdown link, with one pair of parentheses in it at most, or
+# a path in backticks.
+SENT_LINK_RE = re.compile(
+    r"\]\(([^()\n]*(?:\([^()\n]*\)[^()\n]*)?)\)|`((?:file://)?/[^`\n]+)`")
+
+
+def sent_links(text: str) -> list[str]:
+    """The files to look at that a reply names by their full path."""
+    found = {}
+    for m in SENT_LINK_RE.finditer(text):
+        # <target> or target "title", and then the line, as path:12 or path:12:3.
+        path = m.group(2) or m.group(1).strip().partition(' "')[0].strip("<> ")
+        url = path.startswith("file://")
+        if url:
+            path = path[len("file://"):].removeprefix("localhost").partition("#")[0]
+        path = re.sub(r":\d+(?::\d+)?$", "", path)
+        if url or not m.group(2):
+            path = urllib.parse.unquote(path)
+        if (path.startswith("/") and "\0" not in path
+                and os.path.splitext(path)[1].lower() in SENT_LINK_EXTS):
+            found[os.path.normpath(path)] = None
+            if len(found) == SENT_LINKS_MAX:
+                break
+    return list(found)
+
+
+def sent_link(log_: SentLog, agent: str, made: str, group: str, ts: float, text) -> None:
+    """Note the files named in one reply, `made` being the reply's id."""
+    for i, path in enumerate(sent_links(text) if isinstance(text, str) else ()):
+        log_.named.append({"id": f"{made}-{i}", "agent": agent, "group": group,
+                           "ts": ts, "caption": "", "files": [path]})
+
+
+def sent_look(paths: list[str]) -> tuple[dict, dict]:
+    """The store's index, and the stat of those of `paths` that are files."""
+    found = {}
+    for path in paths:
+        try:
+            st = os.stat(path)
+        except (OSError, ValueError):
+            continue
+        if stat.S_ISREG(st.st_mode):
+            found[path] = st
+    return sent_index_read(), found
+
+
+def sent_linked(log_: SentLog) -> None:
+    """Make sends of the files named since the last time, after the log's other
+    sends, which a reply may name as well.
+
+    A reply says where a file is, not that it is new, so what counts is a file
+    written since the conversation began and not sent since it was written. One
+    written again after the only replies that name it is told once, as what has
+    changed since. A file there is a copy of was told before, as what the copy is.
+    A picture the agent drew and then put where the user wanted it is told as
+    drawn: one of the very same size is taken for that.
+
+    The files may be anywhere, a mount that is gone included: they are looked at
+    on the side, one job at a time for each log, and taken in when it is done.
+    """
+    if log_.looking is None:
+        if not log_.named:
+            return
+        named, log_.named = log_.named, []
+        log_.looking = named, _fs_stat_pool.submit(
+            sent_look, list(dict.fromkeys(s["files"][0] for s in named)))
+        concurrent.futures.wait([log_.looking[1]], timeout=SENT_LINK_WAIT_S)
+    named, job = log_.looking
+    if not job.done():
+        return
+    log_.looking = None
+    idx, stats = job.result()
+    had: dict[str, float] = {}      # when each file was last sent
+    drawn = {s["files"][0]["size"] for s in log_.sends.values() if s["id"] not in log_.linked}
+    for s in log_.sends.values():
+        for f in s["files"]:
+            had[f["path"]] = max(s["ts"], had.get(f["path"], 0))
+    # Those that a reply named as they are now.
+    current = {s["files"][0] for s in named
+               if (st := stats.get(s["files"][0])) and st.st_mtime <= s["ts"]}
+    for s in named:
+        [path], ts, kept = s["files"], s["ts"], idx["sends"].get(f'{s["id"]}/0')
+        st = stats.get(path)
+        if s["id"] in log_.sends:
+            continue
+        if kept is not None:
+            digest = str(kept).partition("/")[0]
+            size = idx["files"].get(digest, {}).get("size")
+        elif st is None or st.st_mtime < log_.start:
+            continue
+        elif st.st_mtime <= ts:
+            if (had.get(path, 0) >= st.st_mtime or st.st_size in drawn
+                    and os.path.splitext(path)[1].lower() in SENT_MADE_EXTS):
+                continue
+            digest, size = "", st.st_size
+        elif path in had or path in current:
+            continue
+        else:
+            digest, size = "", None
+        s["files"] = [sent_file({"path": path, "size": size, "content_sha256": digest}, "")]
+        log_.sends[s["id"]] = s
+        log_.linked.add(s["id"])
+        had[path] = max(ts, had.get(path, 0))
+
+
 def sent_ids(paths, folder: Path) -> set[str]:
     """The conversations whose lock file, <id>.lock in `folder`, is in `paths`."""
     return {m.group(1) for p in paths if os.path.dirname(p) == str(folder)
@@ -14148,6 +14271,7 @@ class SentAgent:
         if log_.path is not None:
             try:
                 self.read(log_)
+                sent_linked(log_)
             except Exception as e:  # noqa: BLE001 (one log, not all of them)
                 # The line it broke on is behind it: the next poll goes on.
                 log(f"sent files: {log_.path}: {e!r}")
@@ -14175,7 +14299,7 @@ SENT_CODEX_NAMES: dict[str, tuple[tuple, dict]] = {}
 
 SENT_CODEX_MARKS = (b"image_gen.generation", b'"image_generation_end"',
                     b'"UserMessage"', b'"user_message"', b'"session_meta"',
-                    b'"turn_context"')
+                    b'"turn_context"', b'"AgentMessage"', b'"agent_message"')
 
 # What may stand before the name in the title: a microphone's dot, then a
 # spinner's frame or the note that it waits for the user.
@@ -14254,8 +14378,8 @@ def sent_codex_subagent(path: Path | None) -> bool:
 
 def sent_codex_feed(log_: SentLog, line: bytes) -> None:
     """Take in one line of a Codex log: a message from the user, a picture made,
-    or the folder it works in. A resumed or forked log repeats its records, a
-    picture under the same id."""
+    a reply, or the folder it works in. A resumed or forked log repeats its
+    records, a picture under the same id."""
     # The picture itself is in there too, megabytes of base64.
     head, mark, rest = line.partition(b'"result":"')
     if mark and len(rest) > 1 << 16:
@@ -14270,18 +14394,36 @@ def sent_codex_feed(log_: SentLog, line: bytes) -> None:
     if rec.get("type") in ("session_meta", "turn_context"):
         if isinstance(p.get("cwd"), str):
             log_.cwd = p["cwd"]
+        if rec["type"] == "session_meta":
+            # A fork's log has its own and then that of each it came from, all
+            # written at the fork: only the time inside tells when those began.
+            log_.start = min(log_.start, _restore_iso_utc(p.get("timestamp"))
+                             or _restore_iso_utc(rec.get("timestamp")) or log_.start)
         return
     if rec.get("type") != "event_msg":
         return
     item, at = p.get("item"), p.get("completed_at_ms")
+    ts = at / 1000 if type(at) in (int, float) else _restore_iso_utc(rec.get("timestamp")) or 0
     if p.get("type") == "item_completed" and isinstance(item, dict):
         if item.get("type") == "UserMessage":
             log_.turn = str(item.get("id") or log_.offset)
+        if item.get("type") == "AgentMessage" and item.get("phase") != "commentary":
+            content = item.get("content")
+            sent_link(log_, "codex", str(item.get("id") or f"{log_.path.stem}-{log_.offset}"),
+                      log_.path.stem + log_.turn, ts,
+                      "\n".join(c["text"] for c in (content if isinstance(content, list) else ())
+                                if isinstance(c, dict) and isinstance(c.get("text"), str)))
         if item.get("type") != "Extension" or item.get("kind") != "image_gen.generation":
             return
         made, path = item.get("id"), item.get("savedPath")
     elif p.get("type") == "user_message":
         log_.turn = str(log_.offset)
+        return
+    elif p.get("type") == "agent_message":
+        # The older form's reply. Before 2026-03 none said which are commentary.
+        if p.get("phase") != "commentary":
+            sent_link(log_, "codex", f"{log_.path.stem}-{log_.offset}",
+                      log_.path.stem + log_.turn, ts, p.get("message"))
         return
     elif p.get("type") == "image_generation_end":
         # From Codex's source (0.179.0), not from a real log: what a log in its
@@ -14296,9 +14438,7 @@ def sent_codex_feed(log_: SentLog, line: bytes) -> None:
     f = sent_made(path, root / "generated_images") if root else None
     if f:
         log_.sends[made] = {
-            "id": made, "agent": "codex", "group": log_.path.stem + log_.turn,
-            "ts": (at / 1000 if type(at) in (int, float)
-                   else _restore_iso_utc(rec.get("timestamp")) or 0),
+            "id": made, "agent": "codex", "group": log_.path.stem + log_.turn, "ts": ts,
             "caption": "", "files": [f]}
 
 
@@ -14375,13 +14515,20 @@ class SentCodex(SentAgent):
         sent_read(log_, SENT_CODEX_MARKS, sent_codex_feed)
 
 
-SENT_GEMINI_MARKS = (b'"USER_INPUT"', b'"tool_calls"', b'"media"')
+SENT_GEMINI_MARKS = (b'"USER_INPUT"', b'"tool_calls"', b'"media"', b'"PLANNER_RESPONSE"',
+                     b'"step_index":0,')
+
+
+def sent_gemini_group(top: SentLog, at: float) -> str:
+    """The `group` of what was done at a time: the user's message before it."""
+    return top.path.parents[2].name + next(
+        (t for start, t in reversed(top.turns) if start <= at), "")
 
 
 def sent_gemini_feed(top: SentLog, log_: SentLog, line: bytes) -> None:
     """Take in one line of a Gemini log, that of the conversation (`top`) or of
-    one of its subagents: a message from the user, a picture asked for, or its
-    result. The agent hands drawing to a subagent, whose log then has it, while
+    one of its subagents: a message from the user, a picture asked for, its
+    result, or a reply. The agent hands drawing to a subagent, whose log then has it, while
     the file is under the conversation. A result carrying a picture also comes
     of looking at one, so it counts only after a call to draw."""
     try:
@@ -14391,6 +14538,8 @@ def sent_gemini_feed(top: SentLog, log_: SentLog, line: bytes) -> None:
     if not isinstance(rec, dict):
         return
     at = _restore_iso_utc(rec.get("created_at")) or 0
+    if log_ is top:
+        top.start = min(top.start, at or top.start)
     if rec.get("type") == "USER_INPUT":
         if log_ is top and rec.get("source") == "USER_EXPLICIT":
             top.turns.append((at, str(rec.get("step_index"))))
@@ -14399,6 +14548,14 @@ def sent_gemini_feed(top: SentLog, log_: SentLog, line: bytes) -> None:
     if isinstance(calls, list):
         log_.drawing = any(isinstance(c, dict) and c.get("name") == "generate_image"
                            for c in calls)
+        if calls:
+            return
+    if rec.get("type") == "PLANNER_RESPONSE":
+        # With a call in it, it is a word on the way; a subagent's is not to us.
+        if log_ is top and rec.get("source") == "MODEL" and rec.get("status") == "DONE":
+            # `created_at` is in whole seconds, rounded down.
+            sent_link(top, "gemini", f'{top.path.parents[2].name}-{rec.get("step_index")}',
+                      sent_gemini_group(top, at), at + 1 if at else 0, rec.get("content"))
         return
     media = rec.get("media")
     if (not log_.drawing or rec.get("type") != "GENERIC" or rec.get("status") != "DONE"
@@ -14425,9 +14582,8 @@ def sent_gemini_feed(top: SentLog, log_: SentLog, line: bytes) -> None:
             done = mtime if not name or 0 <= mtime - done < 60 else done
         except OSError:
             pass
-        turn = next((t for start, t in reversed(top.turns) if start <= at), "")
         top.sends[made] = {
-            "id": made, "agent": "gemini", "group": home.name + turn, "ts": done,
+            "id": made, "agent": "gemini", "group": sent_gemini_group(top, at), "ts": done,
             "caption": (name.group(1).replace("_", " ").strip()[:SENT_CAPTION_MAX]
                         if name else ""),
             "files": [f]}
